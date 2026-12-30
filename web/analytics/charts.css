@@ -1,0 +1,355 @@
+.rc-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  min-width: 0;
+  container-type: inline-size;
+}
+.rc-chart {
+  --rc-line: #3c62e8;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 20px;
+  font-variant-numeric: tabular-nums;
+}
+.dark .rc-chart {
+  --rc-line: var(--blue);
+}
+.rc-chart:first-child {
+  grid-column: 1/-1;
+}
+.rc-header,
+.rc-header h2,
+.rc-options,
+.rc-pages {
+  display: flex;
+  align-items: center;
+}
+.rc-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+.rc-header h2 {
+  font-size: 15px;
+  letter-spacing: -0.02em;
+  gap: 8px;
+  margin: 0;
+}
+.rc-header h2 svg {
+  color: var(--blue);
+}
+.rc-options {
+  flex-wrap: wrap;
+  padding: 3px;
+  gap: 2px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.rc-options button {
+  flex: 1;
+  min-height: 27px;
+  padding: 3px 11px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.rc-options button:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.rc-options button[aria-pressed='true'] {
+  background: #3262ff;
+  color: white;
+}
+.dark .rc-options button[aria-pressed='true'] {
+  background: var(--blue);
+  color: #0e1831;
+}
+.rc-time,
+.rc-bars {
+  position: relative;
+  margin: 6px 12px 29px 48px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+  --rc-grid: color-mix(in srgb, var(--line) 80%, var(--muted));
+}
+.rc-time {
+  height: clamp(165px, 21cqi, 235px);
+}
+.rc-money {
+  margin-left: 70px;
+}
+.rc-grid,
+.rc-date,
+.rc-guide,
+.rc-dot,
+.rc-select,
+.rc-trend,
+.rc-tip,
+.rc-empty {
+  position: absolute;
+  pointer-events: none;
+}
+.rc-grid,
+.rc-empty,
+.rc-trend,
+.rc-select {
+  inset: 0;
+}
+.rc-grid > span,
+.rc-grid > span > span,
+.rc-date span {
+  position: absolute;
+  text-wrap: nowrap;
+  font-weight: 450;
+}
+.rc-grid:not(.rc-grid-x) > span {
+  width: 100%;
+  border-bottom: 1px dashed var(--rc-grid);
+}
+.rc-grid:not(.rc-grid-x) > span:first-child {
+  border-bottom-style: solid;
+}
+.rc-grid:not(.rc-grid-x) > span > span {
+  right: calc(100% + 10px);
+  transform: translateY(-50%);
+}
+.rc-grid-x > span,
+.rc-date,
+.rc-guide {
+  height: 100%;
+  border-left: 1px dashed color-mix(in srgb, var(--rc-grid) 68%, transparent);
+}
+.rc-date span,
+.rc-grid-x > span > span {
+  top: calc(100% + 11px);
+  transform: translateX(-50%);
+}
+.rc-final-date span {
+  transform: translateX(-80%);
+}
+.rc-trend {
+  width: 100%;
+  height: 100%;
+  color: var(--rc-line);
+  overflow: visible;
+}
+.rc-select {
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: pan-y;
+  border-radius: 4px;
+}
+.rc-guide {
+  border-left: 1px dashed var(--rc-line);
+}
+.rc-dot {
+  transform: translate(-50%, -50%);
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--surface);
+  border-radius: 100%;
+  background: var(--rc-line);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--rc-line) 14%, transparent);
+}
+.rc-tip {
+  z-index: 4;
+  padding: 10px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 6px 18px #13275021;
+  font-size: 12px;
+  font-weight: 450;
+}
+.rc-tip b,
+.rc-tip strong {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.rc-tip b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin-bottom: 7px;
+}
+.rc-tip > span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 6px;
+  margin-top: 3px;
+}
+.rc-time-tip {
+  top: 5px;
+  width: min(180px, 100%);
+}
+.rc-time-tip.rc-below {
+  top: auto;
+  bottom: 5px;
+}
+.rc-empty {
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  text-align: center;
+}
+.rc-empty span {
+  background: var(--surface);
+  padding: 6px 14px;
+  border-radius: 8px;
+}
+.rc-bars {
+  flex: auto;
+  min-height: 171px;
+  display: flex;
+  margin-top: 13px;
+  margin-right: 0;
+}
+.rc-models {
+  flex-direction: column;
+  margin-left: clamp(85px, 30%, 165px);
+  margin-right: 42px;
+}
+.rc-bars:has(.rc-empty) {
+  margin-inline: 0;
+}
+.rc-entry {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  border-radius: 5px;
+  cursor: help;
+  outline-offset: 1px;
+}
+.rc-entry:hover,
+.rc-entry:focus {
+  background: color-mix(in srgb, var(--hover) 55%, transparent);
+}
+.rc-entry:hover .rc-name,
+.rc-entry:focus .rc-name {
+  color: var(--ink);
+}
+.rc-name {
+  position: absolute;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rc-fill {
+  position: relative;
+}
+.rc-fill > span {
+  position: absolute;
+  font-weight: 550;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.rc-providers .rc-entry {
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.rc-providers .rc-name {
+  top: calc(100% + 11px);
+  text-align: center;
+  width: calc(100% - 9px);
+}
+.rc-providers .rc-fill {
+  width: min(68%, 52px);
+  border-radius: 5px 5px 0 0;
+}
+.rc-providers .rc-fill > span {
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.rc-models .rc-name {
+  right: calc(100% + 10px);
+  text-align: right;
+  max-width: clamp(73px, 15cqi - 35px, 155px);
+}
+.rc-models .rc-fill {
+  height: min(70%, 23px);
+  border-radius: 0 5px 5px 0;
+}
+.rc-models .rc-fill > span {
+  left: calc(100% + 7px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+.rc-bar-tip {
+  visibility: hidden;
+  width: min(210px, 38cqi);
+}
+.rc-providers .rc-bar-tip {
+  top: 0;
+}
+.rc-models .rc-bar-tip {
+  right: 0;
+}
+.rc-entry:hover .rc-bar-tip,
+.rc-entry:focus .rc-bar-tip {
+  visibility: visible;
+}
+.rc-pages {
+  justify-content: center;
+  font-size: 12px;
+  color: var(--muted);
+  gap: 9px;
+  margin: 8px 0 -8px;
+}
+.rc-pages button {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  width: 30px;
+  border-radius: 8px;
+}
+.rc-pages button:hover:enabled {
+  background: var(--hover);
+}
+@container (max-width:780px) {
+  .rc-chart {
+    grid-column: 1/-1;
+  }
+  .rc-models .rc-name {
+    max-width: clamp(73px, 30cqi - 30px, 155px);
+  }
+  .rc-bar-tip {
+    width: min(210px, 68cqi);
+  }
+}
+@container (max-width:460px) {
+  .rc-chart {
+    padding: 14px;
+  }
+  .rc-header {
+    gap: 9px;
+  }
+  .rc-options button {
+    min-height: 32px;
+    padding-inline: 9px;
+  }
+  .rc-time,
+  .rc-bars {
+    font-size: 10px;
+  }
+  .rc-time:not(.rc-money),
+  .rc-providers {
+    margin-left: 42px;
+  }
+  .rc-pages button {
+    height: 34px;
+    width: 34px;
+  }
+}

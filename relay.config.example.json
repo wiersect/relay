@@ -1,0 +1,14 @@
+{
+  "configVersion": 1,
+  "updateRepository": "",
+  "maxSteps": 30,
+  "maxCost": 2,
+  "agents": [
+    { "name": "Atlas", "role": "Coordinator", "provider": "mock", "model": "relay-demo" },
+    { "name": "Nova", "role": "Frontend developer", "provider": "mock", "model": "relay-demo" },
+    { "name": "Finn", "role": "Backend developer", "provider": "mock", "model": "relay-demo" },
+    { "name": "Sage", "role": "Integration tester", "provider": "mock", "model": "relay-demo" }
+  ],
+  "commands": {},
+  "mcpServers": {}
+}

@@ -1,0 +1,168 @@
+/* Keep the artboard and its hit target fixed while the sprites move. */
+.welcome-bot {
+  overflow: visible;
+}
+
+.motion-toggle {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .motion-toggle {
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    position: absolute;
+    inset: -8px;
+    border-radius: 18px;
+  }
+  .motion-toggle svg.lucide {
+    width: 23px;
+    height: 23px;
+    padding: 5px;
+    border-radius: 50%;
+    background: var(--soft);
+    color: var(--blue);
+    opacity: 0;
+    transition: opacity 150ms;
+  }
+  .motion-toggle:is(:hover, :focus-visible, [data-paused='true']) svg.lucide {
+    opacity: 1;
+  }
+
+  .welcome .bot-flight {
+    animation: bot-hover 3.6s ease-in-out infinite;
+  }
+  .welcome .bot-shadow,
+  .welcome .bot-eyes,
+  .welcome .spark {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .welcome .bot-shadow {
+    animation: hover-shadow 3.6s ease-in-out infinite;
+  }
+  .welcome .bot-eyes {
+    animation: bot-blink 7.2s linear infinite;
+  }
+  .welcome .bot-signal {
+    animation: antenna-light 3.6s ease-in-out infinite;
+  }
+  .welcome .bot-hand {
+    animation: bot-wave 10.8s ease-in-out infinite;
+    transform-origin: 30px 30px;
+  }
+  .welcome .cloud-drift {
+    animation: cloud-wind ease-in-out infinite alternate;
+  }
+  .welcome .spark {
+    animation: sparkle 3.6s ease-in-out infinite;
+  }
+  .welcome .spark:nth-child(2) {
+    animation-delay: -1.8s;
+  }
+  .welcome .spark:nth-child(3) {
+    animation-delay: -2.7s;
+  }
+  .welcome .spark:nth-child(4) {
+    animation-delay: -0.9s;
+  }
+  .welcome .spark:nth-child(5) {
+    animation-delay: -2.1s;
+  }
+  .welcome:has(.motion-toggle[data-paused='true']) svg * {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes bot-hover {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3.5px);
+  }
+}
+@keyframes hover-shadow {
+  0%,
+  100% {
+    opacity: 0.26;
+    transform: scaleX(1);
+  }
+  50% {
+    opacity: 0.11;
+    transform: scaleX(0.64);
+  }
+}
+@keyframes bot-blink {
+  0%,
+  30%,
+  33%,
+  76%,
+  79%,
+  100% {
+    transform: scaleY(1);
+  }
+  31%,
+  32%,
+  77%,
+  78% {
+    transform: scaleY(0.15);
+  }
+}
+@keyframes antenna-light {
+  0%,
+  26%,
+  50%,
+  100% {
+    opacity: 0;
+  }
+  38% {
+    opacity: 1;
+  }
+}
+@keyframes bot-wave {
+  0%,
+  6%,
+  19%,
+  100% {
+    transform: translate(0, 0);
+  }
+  9%,
+  13%,
+  16% {
+    transform: translate(3px, -3px) rotate(-22deg);
+  }
+  11%,
+  14.5% {
+    transform: translate(4px, -1px) rotate(10deg);
+  }
+}
+@keyframes cloud-wind {
+  from {
+    transform: translateX(-28px);
+  }
+  to {
+    transform: translateX(44px);
+  }
+}
+@keyframes sparkle {
+  0%,
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    opacity: 0.86;
+    transform: translateY(-3px) scale(0.88);
+  }
+  58% {
+    opacity: 0.26;
+    transform: translateY(-5px) scale(0.48);
+  }
+  88% {
+    opacity: 1;
+    transform: translateY(1px) scale(1.06);
+  }
+}

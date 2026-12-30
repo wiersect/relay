@@ -1,0 +1,206 @@
+.auth-screen {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+.auth-screen > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: clamp(14px, 2.5vw, 36px);
+}
+.auth-screen .brand {
+  padding-inline: clamp(16px, 2.5vw, 36px);
+}
+.auth-screen .auth-welcome {
+  padding-block: clamp(12px, 3vh, 32px) clamp(68px, 14vh, 160px);
+}
+.auth-content {
+  position: relative;
+  width: min(410px, 100%);
+  flex-shrink: 0;
+  text-align: center;
+  text-wrap: balance;
+}
+.auth-content .scene {
+  width: 100vw;
+  top: -35px;
+  height: clamp(215px, 27vw, 400px);
+}
+.auth-content h1 {
+  font-size: clamp(27px, 3vw, 36px);
+  line-height: 1.2;
+  margin-bottom: 10px;
+  letter-spacing: -0.04em;
+}
+.auth-content > p {
+  font-size: 15px;
+  line-height: 1.5;
+}
+.auth-form,
+.auth-form > fieldset {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 17px;
+  text-align: left;
+  text-wrap: wrap;
+}
+.auth-content .auth-form {
+  margin-top: 27px;
+  background: var(--surface);
+  padding: clamp(18px, 4vw, 26px);
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  box-shadow:
+    0 10px 36px #172a560d,
+    0 2px 6px #172a5608;
+}
+.auth-form .field input:not([type='checkbox']) {
+  font-size: 16px;
+  min-height: 46px;
+  border-radius: 10px;
+  border-color: color-mix(in srgb, var(--line) 76%, var(--muted));
+}
+.auth-form .field.auth-password input {
+  padding-inline: 40px 45px;
+}
+.auth-password .icon,
+.auth-password .relative > svg {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.auth-password .relative > svg {
+  left: 13px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.auth-password .icon {
+  right: 7px;
+}
+.auth-form .auth-digits {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.45em;
+}
+.auth-form .auth-recovery {
+  font-family: ui-monospace, monospace;
+}
+.auth-link {
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 550;
+  align-self: center;
+}
+.auth-link:hover {
+  text-decoration: underline;
+}
+.auth-form .field + .auth-link {
+  margin-top: 8px;
+}
+.auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.auth-content .auth-actions .btn {
+  width: 100%;
+  font-size: 14px;
+  min-height: 45px;
+  border-radius: 10px;
+}
+.auth-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--bad);
+}
+.auth-security > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px clamp(16px, 3vw, 24px);
+}
+.auth-security > div + div {
+  border-top: 1px solid var(--line);
+}
+.auth-security :is(h2, b) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.auth-security b svg {
+  color: var(--muted);
+}
+.auth-security > div small {
+  display: block;
+  margin-left: 27px;
+  margin-top: 3px;
+}
+.auth-setup {
+  text-align: center;
+  text-wrap: balance;
+}
+.auth-setup > svg {
+  display: block;
+  margin: 12px auto;
+  max-width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.auth-setup code {
+  display: block;
+  font-size: 14px;
+  padding: 8px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.auth-backup {
+  padding: clamp(16px, 4vw, 24px);
+}
+.auth-backup > * + * {
+  margin-top: 16px;
+}
+.auth-setup code,
+.auth-codes {
+  background: var(--bg);
+  border-radius: 9px;
+}
+.auth-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(162px, 1fr));
+  font-size: 13px;
+  text-align: center;
+  padding: 12px;
+  gap: 7px 10px;
+}
+@media (max-width: 600px) {
+  .auth-content .scene {
+    top: -20px;
+    height: 165px;
+  }
+  .auth-content > p {
+    font-size: 14px;
+  }
+  .auth-security > div + div > .btn {
+    margin-left: auto;
+  }
+}
+@media (max-height: 700px) {
+  .auth-screen .auth-welcome {
+    padding-block: 14px 32px;
+  }
+  .auth-content .scene + div {
+    height: 80px;
+    transform: scale(0.8);
+  }
+  .auth-content .auth-form {
+    margin-top: 18px;
+  }
+}

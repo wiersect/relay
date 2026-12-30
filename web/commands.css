@@ -1,0 +1,68 @@
+.slash-commands {
+  display: flex;
+  flex-direction: column;
+  padding: 5px;
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 9px);
+  width: min(335px, 100%);
+  z-index: 16;
+  max-height: 32dvh;
+  overflow-y: auto;
+  box-shadow: 0 10px 38px #0716371a;
+}
+.slash-commands button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 9px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.slash-commands button:hover,
+.slash-commands button:focus-visible {
+  background: var(--soft);
+}
+.slash-commands b {
+  color: var(--ink);
+  font-family: ui-monospace, monospace;
+}
+.slash-commands svg {
+  color: var(--blue);
+}
+.composer-tools .slash-trigger {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.chat-bottom:has(.slash-commands) {
+  overflow: visible;
+}
+.composer:has(.ext-root) dialog {
+  text-align: left;
+}
+@media (max-width: 460px) {
+  .composer-tools .slash-trigger {
+    width: 29px;
+  }
+  .composer-tools .model svg:first-child {
+    display: block;
+  }
+  .composer-tools .model span {
+    display: none;
+  }
+  .composer-tools .model-choice {
+    flex-shrink: 0;
+  }
+}
+@media (max-width: 355px) {
+  .composer-tools {
+    gap: 1px;
+  }
+  .composer-tools .model svg:last-child {
+    display: none;
+  }
+  .composer-tools .pickers::after {
+    margin: 0;
+  }
+}
