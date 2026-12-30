@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Engine } from '../engine/engine.ts'
 import { decodeFile, isVoice } from '../engine/attachments.ts'
 import { maxVoiceSeconds } from '../engine/media.ts'
+import { routerCredential } from '../engine/router-connection.ts'
 import { transcribe } from '../providers/http.ts'
 
 // Never serve arbitrary user files as same-origin HTML. Only a small set of byte-checked formats
@@ -60,7 +61,7 @@ export async function transcript(engine: Engine, body: Record<string, unknown>, 
   res.once('close', () => controller.abort())
   const text = await transcribe(
     agent,
-    engine.store.key(agent.id),
+    agent.provider === '9router' ? routerCredential(engine.store, agent) : engine.store.key(agent.id),
     body.model,
     wav,
     AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]),

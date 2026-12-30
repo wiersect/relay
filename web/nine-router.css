@@ -1,0 +1,189 @@
+.nr-offer,
+.nr-panel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.nr-offer,
+.nr-header,
+.nr-status,
+.nr-actions,
+.nr-readings,
+.nr-stats,
+.nr-agents {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.nr-offer,
+.nr-header,
+.nr-status {
+  justify-content: space-between;
+  gap: 12px;
+}
+.nr-offer {
+  max-height: 35dvh;
+  overflow: auto;
+  background: var(--soft);
+  padding: 12px 20px;
+}
+.nr-offer-heading,
+.nr-header h2,
+.nr-caption,
+.nr-caution,
+.nr-readings span,
+.nr-stats span,
+.nr-check,
+.nr-dashboard,
+.nr-disconnect {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.nr-offer-heading {
+  gap: 12px;
+}
+.nr-offer-heading .lucide {
+  width: 22px;
+  height: 22px;
+}
+.nr-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  scroll-margin-block: 16px;
+  --nr-ready: #087456;
+}
+.dark .nr-panel {
+  --nr-ready: #69ddbb;
+}
+.nr-header h2 {
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.nr-header .nr-caption {
+  margin-top: 4px;
+}
+.nr-on,
+.nr-readings .nr-ready {
+  color: var(--nr-ready);
+}
+.nr-on {
+  padding: 3px 8px;
+  font:
+    600 12px/1.3 'Inter Variable',
+    'Noto Sans Thai Variable',
+    sans-serif;
+  letter-spacing: normal;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--nr-ready) 10%, transparent);
+}
+.nr-caption:not(.accent),
+.nr-readings {
+  color: var(--muted);
+}
+.nr-caution,
+.nr-disconnect {
+  color: var(--bad);
+}
+.nr-status {
+  gap: 4px 12px;
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: var(--bg);
+}
+.nr-readings {
+  gap: 6px 20px;
+  font-size: 12.5px;
+}
+.nr-readings span {
+  flex-wrap: wrap;
+}
+.nr-readings b {
+  color: var(--ink);
+}
+.nr-status .nr-actions {
+  gap: 0 16px;
+}
+.nr-check,
+.nr-dashboard {
+  color: var(--blue);
+}
+.nr-check,
+.nr-dashboard,
+.nr-disconnect {
+  min-height: 32px;
+  font-weight: 550;
+}
+.nr-check:enabled:hover,
+.nr-dashboard:hover,
+.nr-disconnect:enabled:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.nr-panel :is(.nr-status, .nr-agent, .nr-disconnect, .nr-caption, .nr-caution) svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.nr-form,
+.nr-fields {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.nr-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+}
+.nr-form input[type='checkbox'] {
+  accent-color: var(--blue);
+  flex: none;
+}
+.nr-form .nr-actions {
+  justify-content: flex-end;
+}
+.nr-summary {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.nr-stats {
+  gap: 6px 20px;
+  margin-bottom: 8px;
+}
+.nr-stats b {
+  font-size: 16px;
+  color: var(--blue);
+  font-variant-numeric: tabular-nums;
+}
+.nr-agents {
+  max-height: 12rem;
+  overflow-y: auto;
+  margin-top: 11px;
+}
+.btn.nr-agent {
+  max-width: min(100%, 20rem);
+  padding: 5px 10px 5px 6px;
+}
+.nr-agent:focus-visible {
+  outline-offset: -3px;
+}
+.nr-agent.nr-selected {
+  background: var(--soft);
+  color: var(--blue);
+}
+.nr-disconnect {
+  margin-top: 8px;
+}
+@media (max-width: 640px) {
+  .nr-offer {
+    padding: 10px 16px;
+    gap: 8px;
+  }
+  .nr-offer .nr-actions {
+    margin-inline-start: auto;
+  }
+  .nr-offer .btn {
+    padding: 6px 10px;
+  }
+}

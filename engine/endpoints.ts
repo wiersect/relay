@@ -1,3 +1,5 @@
+import { routerDefault } from './nine-router.ts'
+
 // Named connections are conveniences for the same OpenAI-compatible transport.
 // Explicit base URLs on an individual agent always win.
 export const compatibleUrls = {
@@ -7,6 +9,7 @@ export const compatibleUrls = {
   ollama: 'http://127.0.0.1:11434/v1',
 }
 export const apiDefaults = {
+  '9router': routerDefault,
   openai: 'https://api.openai.com/v1',
   responses: 'https://api.openai.com/v1',
   anthropic: 'https://api.anthropic.com/v1',

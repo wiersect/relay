@@ -36,6 +36,7 @@ const chat = effort(standard, 'OpenAI compatible')
 const methods: Record<string, Method[]> = {
   mock: [],
   responses: [effort(standard)],
+  '9router': [chat, deepseek, gemini, openrouter, ollama, qwen],
   openai: [chat, deepseek, gemini, openrouter, ollama, qwen],
   local: [ollama, chat, qwen, deepseek, gemini, openrouter],
   deepseek: [deepseek],

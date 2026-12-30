@@ -94,6 +94,7 @@ Under **Settings**, edit an agent, select its provider, and enter a model identi
 | OpenAI Responses | Uses `https://api.openai.com/v1/responses` with function tools and `store: false`. Each turn includes its own context. |
 | Anthropic | Messages with tool schemas. Default base URL is `https://api.anthropic.com/v1`. |
 | DeepSeek, Gemini, OpenRouter | Chat Completions presets for `https://api.deepseek.com/v1`, `https://generativelanguage.googleapis.com/v1beta/openai` and `https://openrouter.ai/api/v1`. |
+| [9Router](#9router) | Share one gateway connection across selected agents. Pick a different model or combo for each. |
 | Ollama | Local Chat Completions preset for `http://127.0.0.1:11434/v1`. Start Ollama and install the model first. |
 | Local model | OpenAI-compatible server, default `http://127.0.0.1:11434/v1`. Install and serve your model separately. If native tools are rejected with 400, 422, or 501, Relay retries with JSON tool instructions. |
 | Codex CLI and Claude Code | Restricted non-interactive sessions using the official CLI’s own sign-in and Relay MCP tools. |
@@ -104,6 +105,28 @@ For API providers a custom base can end at the origin, at `/v1` or `/v1beta/open
 Read [CLI.md](../CLI.md) for ACP configuration, CLI versions, limitations, and the trust boundary. Prefer an ACP entry for an installed agent that exposes ACP. The built-in Codex and Claude adapters use their native non-interactive interfaces. The server has no subscription login flow. Never put an account token in Relay.
 
 **Agent A** always coordinates. Its model receives the conversation, task summary, messages, and an instruction to respond in the user’s language. **B** and **C** start as frontend and backend developers. Add worker roles in Settings with any names and descriptions. IDs continue with D through Z, AA, AB, and so on. There is no configured agent-count cap. Available memory, model capacity, and provider quotas still apply. Finish an agent’s outstanding tasks before removing it. A project uses one shared board and one conversation.
+
+### 9Router
+
+Relay checks the machine running the Relay server. **Local CLI** looks for the 9Router npm package in the working directory and on the server’s executable search path. **Local service** checks the health response and web manifest at `127.0.0.1:20128`. Relay never executes the detected CLI, reads its account files or sends a model prompt during detection. These checks identify likely installations. They cannot establish software authenticity or account health.
+
+If either check finds 9Router, a prompt appears in Chat. Choose **No thanks** to remember your choice and stop automatic checks. In **Settings → 9Router**, use **Turn off detection** to opt out without waiting for a prompt, or **Check again** for a one-time check. You can always open setup manually.
+
+![Example of the 9Router setup panel with a local CLI and a running service](9router-setup.png)
+
+1. Start [9Router](https://github.com/decolua/9router#readme) separately. Configure providers and any combos in its dashboard. A Docker deployment may have a running service with no visible local CLI. When the Relay server runs in a container, loopback refers to that container.
+2. Choose **Set up 9Router**. Use `http://127.0.0.1:20128/v1` or enter your own trusted gateway URL. Remote URLs require HTTPS. Enter a **9Router API key** if your gateway requires one. Keep provider secrets, dashboard passwords and subscription credentials in their original tools.
+3. Select **Connect 9Router** to load `GET /v1/models`. Relay stores a local copy of the chat catalog and encrypts the shared key in the workspace vault. This step leaves your team unchanged. If there are no chat models, enable a provider and try again.
+4. Open **Search models and combos**. Filter by provider or search by ID. The catalog shows tool and vision support, reasoning levels and token limits when a route reports them. Choose a route with tool support for agent work. For combos, check that the members can handle the same tools and attachments.
+5. Choose an agent, select its route or enter the exact model ID manually, then use **Test connection** and **Save changes**. The test sends a short prompt and may incur a charge. A successful catalog load alone cannot confirm inference access. Saving a change away from a previous API provider removes that agent’s old key. Repeat only for the agents you want to use 9Router.
+
+For example, assign Atlas to a combo named `relay-team`, use `lab/dev` for Nova, and leave Finn on a direct provider. Those IDs are examples. Use the names in your own catalog.
+
+![Example catalog with a direct model and a combo from a local test gateway](9router-catalog.png)
+
+**Routing and usage.** Relay sends [OpenAI-compatible requests](https://github.com/decolua/9router/blob/master/gitbook/content/en/integration/other-tools.md) to `/v1/chat/completions` and requests a single JSON response. The engine applies the catalog’s reported output cap alongside each task’s budget. Leave reasoning at the provider default if the route’s accepted options are unclear. 9Router handles upstream account selection, fallback rules and routing. **Usage & Analytics** shows Relay’s requests by configured model or combo. Use the 9Router dashboard for individual upstream accounts, quotas and routing history. Enter per-agent prices in Relay if you want cost estimates.
+
+**Changes and recovery.** Use **Refresh models** after changing the gateway catalog. An unsuccessful refresh keeps the previous catalog. Editing the shared connection affects every linked agent. Wait for running work to finish and enter a new key when switching endpoints. **Disconnect** forgets the key and catalog, stops automatic detection and retains linked agents’ model choices. Reconnect or choose another provider for those agents before continuing work. Portable database transfers also require reconnection. Local recovery snapshots retain the encrypted connection.
 
 ## Reasoning per agent
 

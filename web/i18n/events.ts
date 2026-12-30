@@ -1,9 +1,11 @@
+import { nineRouterErrors } from './nineRouter.ts'
 import { recoveryLabels } from './recovery.ts'
 import { extensionEvents } from './extensionEvents.ts'
 import { reasoning } from './reasoning.ts'
 import { media } from '../../i18n/media.ts'
 import type { Catalog, Translate } from '../../i18n/core.ts'
 export const events = {
+  ...nineRouterErrors,
   ...extensionEvents,
   ...recoveryLabels,
   'Interrupted during a shell command. Inspect and retry.': [

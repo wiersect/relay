@@ -1,3 +1,4 @@
+import { nineRouter } from './nineRouter.ts'
 import { team } from './team.ts'
 import { maintenance } from './maintenance.ts'
 import { extensionLabels } from './extensions.ts'
@@ -16,6 +17,7 @@ import { graph } from './graph.ts'
 import { project } from './project.ts'
 import { events } from './events.ts'
 export const catalog = {
+  ...nineRouter,
   ...maintenance,
   ...common,
   ...chat,

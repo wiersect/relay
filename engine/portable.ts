@@ -1,6 +1,7 @@
 // The portable format contains data rows, never SQL, database pages or host credentials.
 // New formats must explicitly migrate these fields before entering the current validator.
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID, scrypt } from 'node:crypto'
+import { clearRouterOnImport } from './router-connection.ts'
 import { locales } from '../i18n/core.ts'
 import type { Entry } from './analytics.ts'
 import { requestColumns, requestKeys } from './database.ts'
@@ -401,7 +402,11 @@ function collect(engine: Engine): Buffer {
     // Automatic repair can incur provider charges. It requires a local opt-in
     // and must never transfer with a team's message history.
     state: {
-      agents: s.agents.map((a) => ({ ...a, hasKey: false })),
+      agents: s.agents.map((a) => ({
+        ...a,
+        ...(a.provider === '9router' && { baseUrl: '' }),
+        hasKey: false,
+      })),
       usage: s.usage,
       logs: s.logs,
       tasks: s.tasks,
@@ -510,6 +515,7 @@ export function applyDatabase(engine: Engine, data: Portable): void {
 
   db.exec('BEGIN IMMEDIATE')
   try {
+    clearRouterOnImport(engine.store)
     // Never import the source's auth state or let new provider URLs inherit
     // credentials stored under the same agent ID on the destination.
     db.exec(

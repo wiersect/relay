@@ -34,6 +34,7 @@ import { post, type Page, type Actions } from './api'
 import { subscribeBoard } from './board-stream'
 import { Dialog, AgentLine, ReloadPanel } from './components'
 import { RecoveryNotice, ProposalNotice } from './Recovery'
+import { NineRouterOffer } from './NineRouter'
 import { Chat } from './Chat'
 import { Agents, TaskBoard, TaskDetail } from './Board'
 import { Settings, AgentEditor } from './Settings'
@@ -91,7 +92,7 @@ function Workspace({ session, dark, toggle }: { session: Session; dark: boolean;
   const [teamBuild, setTeamBuild] = useState('')
   const [file, loadFile] = useState<string>()
   const [modal, show] = useState<
-    { type: 'agent'; agent?: Agent } | { type: 'stop' } | { type: 'task'; id: string }
+    { type: 'agent'; agent?: Agent; provider?: '9router' } | { type: 'stop' } | { type: 'task'; id: string }
   >()
   const [error, alert] = useState('')
   const close = () => show(undefined)
@@ -135,9 +136,9 @@ function Workspace({ session, dark, toggle }: { session: Session; dark: boolean;
       go('Project')
       loadFile(path)
     },
-    edit: (agent) => {
+    edit: (agent, provider) => {
       expose(false)
-      show({ type: 'agent', agent })
+      show({ type: 'agent', agent, provider })
     },
     details: (id) => show({ type: 'task', id }),
     showTeam: (batch) => {
@@ -348,6 +349,7 @@ function Workspace({ session, dark, toggle }: { session: Session; dark: boolean;
           {board.proposals?.map((proposal) => (
             <ProposalNotice key={proposal.id} board={board} proposal={proposal} />
           ))}
+          {page === 'Chat' && board.nineRouter?.choice === 'ask' && <NineRouterOffer {...props} />}
           {page === 'Chat' && <RecoveryNotice {...props} />}
         </div>
         <Chat {...props} visible={page === 'Chat'} />
@@ -377,7 +379,9 @@ function Workspace({ session, dark, toggle }: { session: Session; dark: boolean;
           <Project {...props} initial={file} />
         )}
       </main>
-      {modal?.type === 'agent' && <AgentEditor {...props} agent={modal.agent} close={close} />}
+      {modal?.type === 'agent' && (
+        <AgentEditor {...props} agent={modal.agent} preferredProvider={modal.provider} close={close} />
+      )}
       {selectedTask && <TaskDetail key={selectedTask.id} {...props} task={selectedTask} close={close} />}
       {modal?.type === 'stop' && (
         <Dialog title={t('Stop this run?')} close={close}>

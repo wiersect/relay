@@ -84,6 +84,7 @@ export type Proposal = {
   at: number
 }
 export type Board = {
+  nineRouter?: import('./nine-router.ts').RouterProfile
   autoRepair?: boolean
   proposals?: Proposal[]
   agents: Agent[]
@@ -115,6 +116,7 @@ export type Turn = {
   mcp: MCPAccess
   key?: string
   probe?: boolean
+  maxOutput?: number
   budget: number
 }
 export interface Adapter {

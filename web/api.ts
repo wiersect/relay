@@ -10,6 +10,7 @@ export async function post(path: string, data: unknown) {
 }
 export const labels: Record<string, string> = {
   mock: 'Mock provider',
+  '9router': '9Router',
   openai: 'OpenAI compatible',
   responses: 'OpenAI Responses',
   anthropic: 'Anthropic',
@@ -34,7 +35,7 @@ export type Actions = {
   go: (page: Page) => void
   openFile: (path: string) => void
   run: (path: string, data: unknown) => Promise<boolean>
-  edit: (agent?: Agent) => void
+  edit: (agent?: Agent, provider?: '9router') => void
   details: (id: string) => void
   showAgent: (id: string) => void
   showTeam: (batch: string) => void

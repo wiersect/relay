@@ -90,10 +90,17 @@ Open **Settings**, edit an agent, choose a provider and model, then select **Tes
 | --- | --- |
 | Offline demo | Mock |
 | Hosted APIs | OpenAI Responses, OpenAI-compatible Chat Completions, Anthropic, DeepSeek, Gemini and OpenRouter |
+| Shared gateway | [9Router](docs/guide.md#9router) with a searchable catalog of models and combos |
 | Local servers | Ollama or a custom OpenAI-compatible endpoint |
 | Installed tools | Codex CLI, Claude Code, ACP agents and custom non-interactive commands |
 
 Use your own API keys or sign in through the official CLI. See [provider setup](docs/guide.md#models-and-roles) and the [CLI and ACP guide](CLI.md) for configuration and limitations.
+
+### Optional 9Router connection
+
+When Relay detects [9Router](https://github.com/decolua/9router) on the server, choose **Set up 9Router** or **No thanks**. You can change your mind under **Settings → 9Router**. Connect once, then choose a model or combo for each agent you want to route through it. Other agents keep their current settings.
+
+[View setup and troubleshooting](docs/guide.md#9router)
 
 ## Working with the team
 

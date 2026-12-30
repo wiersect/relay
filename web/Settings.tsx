@@ -1,4 +1,6 @@
 import { Security } from './Auth'
+import { NineRouterSettings, openNineRouter } from './NineRouter'
+import { RouterModelField } from './RouterModels'
 import { Extensions } from './Extensions'
 import { BookOpen, Puzzle } from 'lucide-react'
 import type { Session } from './session'
@@ -244,6 +246,7 @@ export function Settings({ board, actions, session }: PanelProps & { session: Se
             </div>
           ))}
         </section>
+        <NineRouterSettings board={board} actions={actions} />
         <section className="panel flex items-center justify-between flex-wrap gap-3 p-4 sm:p-6">
           <h2 className="flex items-center gap-2">
             <Puzzle className="accent" />
@@ -298,13 +301,19 @@ export function Settings({ board, actions, session }: PanelProps & { session: Se
   )
 }
 
-export function AgentEditor({ board, agent, close }: PanelProps & { agent?: Agent; close: () => void }) {
+export function AgentEditor({
+  board,
+  actions,
+  agent,
+  preferredProvider,
+  close,
+}: PanelProps & { agent?: Agent; preferredProvider?: '9router'; close: () => void }) {
   const { t, role, label } = useI18n()
   const validation = useValidation()
   const builtInRole = agent ? role(agent.role) : ''
   const [editedRole, setEditedRole] = useState<string>()
-  const [provider, setProvider] = useState(agent?.provider ?? 'mock')
-  const [reasoning, setReasoning] = useState(agent?.reasoning)
+  const [provider, setProvider] = useState(preferredProvider ?? agent?.provider ?? 'mock')
+  const [reasoning, setReasoning] = useState(provider === agent?.provider ? agent.reasoning : undefined)
   const [baseUrl, setBaseUrl] = useState(agent?.baseUrl ?? '')
   const [removeKey, setRemoveKey] = useState(false)
   const [pending, setPending] = useState<'test' | 'agent'>()
@@ -313,16 +322,21 @@ export function AgentEditor({ board, agent, close }: PanelProps & { agent?: Agen
   const mock = provider === 'mock'
   const api = board.apiProviders.includes(provider)
   const initial = agent?.provider === provider
-  const sameKey = agent?.hasKey && initial && baseUrl.trim().replace(/\/+$/, '') === agent.baseUrl
+  const shared = provider === '9router'
+  const [routerRevision, setRouterRevision] = useState(board.nineRouter?.revision)
+  const stale = shared && board.nineRouter?.choice === 'on' && routerRevision !== board.nineRouter.revision
+  const blocked = shared && (stale || board.nineRouter?.choice !== 'on')
+  const sameKey = !shared && agent?.hasKey && initial && baseUrl.trim().replace(/\/+$/, '') === agent.baseUrl
   const active = agent && !!board.activity[agent.id]
   function changeProvider(value: string) {
     setProvider(value)
+    setRouterRevision(board.nineRouter?.revision)
     setReasoning(value === agent?.provider ? agent.reasoning : undefined)
     setBaseUrl(value === agent?.provider ? agent.baseUrl : '')
     setRemoveKey(false)
   }
   async function submit(form: HTMLFormElement, route: 'test' | 'agent') {
-    if (pending || !form.reportValidity()) return
+    if (pending || blocked || !form.reportValidity()) return
     const data = new FormData(form)
     const payload = {
       id: agent?.id,
@@ -331,10 +345,11 @@ export function AgentEditor({ board, agent, close }: PanelProps & { agent?: Agen
       provider,
       model: data.get('model'),
       reasoning,
-      baseUrl: api ? baseUrl : '',
+      baseUrl: shared ? board.nineRouter?.baseUrl : api ? baseUrl : '',
+      routerRevision: shared ? routerRevision : undefined,
       inputRate: Number(data.get('inputRate')),
       outputRate: Number(data.get('outputRate')),
-      key: api ? String(data.get('key') ?? '').trim() : '',
+      key: api && !shared ? String(data.get('key') ?? '').trim() : '',
       removeKey: !!sameKey && removeKey,
     }
     setPending(route)
@@ -396,7 +411,7 @@ export function AgentEditor({ board, agent, close }: PanelProps & { agent?: Agen
               placeholder={t('Describe this agent’s responsibilities')}
             />
           </label>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className={shared ? 'space-y-3' : 'grid gap-3 sm:grid-cols-2'}>
             <label className="field min-w-0">
               {t('Provider')}
               <select value={provider} onChange={(e) => changeProvider(e.target.value)}>
@@ -407,18 +422,38 @@ export function AgentEditor({ board, agent, close }: PanelProps & { agent?: Agen
                 ))}
               </select>
             </label>
-            <label className="field min-w-0">
-              {t('Model')}
-              <input
-                key={provider}
-                name="model"
-                maxLength={150}
-                required={api}
-                readOnly={mock}
-                defaultValue={mock ? 'relay-demo' : initial ? agent?.model : ''}
-                placeholder={api ? t('Model ID') : t('CLI default')}
-              />
-            </label>
+            {shared ? (
+              stale ? (
+                <Feedback error="9Router settings changed. Reopen settings and try again." />
+              ) : blocked || !board.nineRouter ? (
+                <div className="space-y-2 rounded-lg bg-[var(--soft)] p-3 text-sm">
+                  <p>{t('Connect 9Router in Settings before using it.')}</p>
+                  <button type="button" className="btn" onClick={() => openNineRouter(actions)}>
+                    <Plug />
+                    {t('Set up 9Router')}
+                  </button>
+                </div>
+              ) : (
+                <RouterModelField
+                  key={board.nineRouter.revision}
+                  profile={board.nineRouter}
+                  initial={initial ? agent?.model : undefined}
+                />
+              )
+            ) : (
+              <label className="field min-w-0">
+                {t('Model')}
+                <input
+                  key={provider}
+                  name="model"
+                  maxLength={150}
+                  required={api}
+                  readOnly={mock}
+                  defaultValue={mock ? 'relay-demo' : initial ? agent?.model : ''}
+                  placeholder={api ? t('Model ID') : t('CLI default')}
+                />
+              </label>
+            )}
           </div>
           <ReasoningFields
             key={'effort:' + provider}
@@ -430,7 +465,7 @@ export function AgentEditor({ board, agent, close }: PanelProps & { agent?: Agen
               setTested(false)
             }}
           />
-          {api ? (
+          {shared ? null : api ? (
             <div className="space-y-3">
               <label className="field">
                 {t('Base URL')}
@@ -477,7 +512,7 @@ export function AgentEditor({ board, agent, close }: PanelProps & { agent?: Agen
                 : t('Sign in through the installed CLI. Leave the model blank to use its default.')}
             </p>
           )}
-          {agent?.hasKey && !sameKey && (
+          {agent?.hasKey && agent.provider !== '9router' && !sameKey && (
             <p className="muted text-sm">
               {t('Saving this new connection will delete the previous API key.')}
             </p>
@@ -509,7 +544,7 @@ export function AgentEditor({ board, agent, close }: PanelProps & { agent?: Agen
             </div>
           )}
         </fieldset>
-        <Feedback error={error} success={tested ? t('Connection successful') : ''} />
+        <Feedback error={error} success={tested && !blocked ? t('Connection successful') : ''} />
         {active && (
           <p className="muted text-sm">
             {t('Wait for this agent to finish or stop its task before saving changes.')}
@@ -519,7 +554,7 @@ export function AgentEditor({ board, agent, close }: PanelProps & { agent?: Agen
           <button
             type="button"
             className="btn mr-auto max-sm:w-full max-sm:justify-center"
-            disabled={!!pending}
+            disabled={!!pending || blocked}
             onClick={(e) => void submit(e.currentTarget.form!, 'test')}
           >
             {pending === 'test' ? <LoaderCircle className="animate-spin" /> : <Plug />}
@@ -528,7 +563,7 @@ export function AgentEditor({ board, agent, close }: PanelProps & { agent?: Agen
           <button className="btn" type="button" onClick={close}>
             {t('Cancel')}
           </button>
-          <button className="btn primary" disabled={!!pending || !!active} type="submit">
+          <button className="btn primary" disabled={!!pending || !!active || blocked} type="submit">
             {pending === 'agent' ? t('Saving…') : agent ? t('Save changes') : t('Add agent')}
           </button>
         </div>

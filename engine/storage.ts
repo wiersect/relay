@@ -40,7 +40,10 @@ export type Job = {
   shell?: string
   verification?: boolean
 }
-export type State = Omit<Board, 'activity' | 'files' | 'providers' | 'apiProviders' | 'replying'> & {
+export type State = Omit<
+  Board,
+  'activity' | 'files' | 'providers' | 'apiProviders' | 'replying' | 'nineRouter'
+> & {
   project: Files
   previous: Files
   jobs: Record<string, Job>

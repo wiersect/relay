@@ -36,6 +36,10 @@ npm install -g @wiersect/relay
 relay
 ```
 
+## Optional 9Router gateway
+
+If Relay detects a local [9Router](https://github.com/decolua/9router) installation or running service, you can set it up or choose **No thanks** to turn off detection. Under **Settings → 9Router**, connect your gateway, browse its models and combos, and choose which agents to route through it. The default URL is `http://127.0.0.1:20128/v1`. Use a 9Router API key if required. Choose **Test connection** on an agent to verify model access before saving.
+
 ## Workspace and updates
 
 Launch Relay from the same directory each time to reopen your workspace. It stores private data in `.relay/` and reads optional settings from `relay.config.json`. Keep both out of source control. Only start Relay in a directory you trust. Run one process per workspace.

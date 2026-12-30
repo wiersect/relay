@@ -24,6 +24,7 @@ export function providers(commands: Record<string, CliConfig> = {}) {
   const all: Record<string, Adapter> = {
     mock,
     openai: httpAdapter('openai'),
+    '9router': httpAdapter('openai'),
     responses: httpAdapter('responses'),
     anthropic: httpAdapter('anthropic'),
     deepseek: compatible('deepseek'),

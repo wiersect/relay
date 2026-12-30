@@ -306,7 +306,9 @@ export function Transcription({
   close: () => void
 }) {
   const { t, event } = useI18n()
-  const available = agents.filter((a) => ['openai', 'responses', 'local'].includes(a.provider))
+  const available = agents.filter(
+    (a) => ['openai', 'responses', 'local'].includes(a.provider) || (a.provider === '9router' && !!a.baseUrl),
+  )
   const [id, choose] = useState(available[0]?.id)
   const [model, setModel] = useState('whisper-1')
   const [error, fail] = useState('')

@@ -11,6 +11,7 @@ type Request = {
   headers: IncomingHttpHeaders
   body: {
     model: string
+    stream?: boolean
     system?: string
     max_tokens: number
     messages: { role: string; content: string }[]
@@ -102,6 +103,41 @@ test('chat completions delivers coordinator schemas, normalizes tool calls and a
   )
   assert.equal(JSON.stringify(body).includes(key), false)
   assert.equal(JSON.stringify(requests).includes(token), false)
+})
+
+test('requests JSON for a 9Router combo during both connection checks and tool turns', async (t) => {
+  const { base, requests } = await fake(t, (res, { body, headers }) => {
+    if (body.stream !== false || headers.accept !== 'application/json') {
+      res.setHeader('content-type', 'text/event-stream')
+      return res.end('data: [DONE]\n\n')
+    }
+    res.setHeader('content-type', 'application/json')
+    if (!body.tools) return res.end(message('OK'))
+    res.end(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: null,
+              tool_calls: [{ type: 'function', function: { name: 'board', arguments: '{}' } }],
+            },
+          },
+        ],
+      }),
+    )
+  })
+  const adapter = httpAdapter('openai')
+  const task = turn(base + '/v1')
+  task.agent.provider = '9router'
+  task.agent.model = 'relay-team'
+  assert.equal((await adapter.run({ ...task, probe: true })).text, 'OK')
+  assert.deepEqual((await adapter.run(task)).calls, [{ name: 'board', arguments: {} }])
+  assert.equal(requests.length, 2)
+  for (const req of requests) {
+    assert.equal(req.path, '/v1/chat/completions')
+    assert.equal(req.body.model, 'relay-team')
+    assert.equal(req.headers.authorization, 'Bearer ' + key)
+  }
 })
 
 test('Anthropic messages accepts text and tool_use, skips thinking and sends worker schemas', async (t) => {

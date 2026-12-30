@@ -1,3 +1,5 @@
+import { detectNineRouter } from '../providers/nine-router.ts'
+import { prepareRouterChange, routerCatalog } from '../engine/router-connection.ts'
 import { maintenance } from './maintenance.ts'
 import { serveAttachment, transcript } from './attachments.ts'
 import { maxTotalBytes } from '../engine/media.ts'
@@ -37,6 +39,7 @@ export function app(engine: Engine, root = resolve('dist'), server = createServe
   let mutations = 0
   const requests = new RequestLimit(300)
   const signOuts = new RequestLimit(30)
+  const routerRequests = new RequestLimit(30)
   const streams = new Map<ServerResponse, string>()
   let timer: NodeJS.Timeout | undefined
   const closeExpired = () => {
@@ -181,6 +184,15 @@ export function app(engine: Engine, root = resolve('dist'), server = createServe
           })
         }
         if (req.method === 'GET' && route === '/api/board') return json(engine.board())
+        if (req.method === 'GET' && route === '/api/9router') return json(routerCatalog(engine.store))
+        if (req.method === 'GET' && route === '/api/9router/detect') {
+          routerRequests.take()
+          const controller = new AbortController()
+          res.once('close', () => controller.abort())
+          const result = await detectNineRouter(controller.signal)
+          if (!res.destroyed && auth.valid(id)) return json(result)
+          return json({ error: 'Sign in again.' }, 401)
+        }
         if (req.method === 'GET' && route === '/api/extensions') return json(engine.extensions.library())
         if (req.method === 'GET' && route === '/api/analytics')
           return json(analytics(engine.store.db, url.searchParams))
@@ -201,6 +213,15 @@ export function app(engine: Engine, root = resolve('dist'), server = createServe
         )
         if (!auth.valid(id)) return json({ error: 'Sign in again.' }, 401)
         switch (route) {
+          case '/api/9router': {
+            routerRequests.take()
+            const controller = new AbortController()
+            res.once('close', () => controller.abort())
+            const change = await prepareRouterChange(engine.store, data, controller.signal)
+            if (engine.closed || res.destroyed) return
+            if (!auth.valid(id)) return json({ error: 'Sign in again.' }, 401)
+            return json(engine.updateRouter(change))
+          }
           case '/api/extensions': {
             const controller = new AbortController()
             res.once('close', () => controller.abort())

@@ -11,6 +11,8 @@ const rejected = 'Model rejected the attachment. Try sending text only.'
 const invalidReasoning = 'Reasoning settings rejected. Check the model and provider.'
 
 function endpoint(kind: Kind, agent: Agent, key?: string, transcription = false): URL {
+  if (agent.provider === '9router' && !agent.baseUrl)
+    throw Error('Connect 9Router in Settings before using it.')
   let url: URL
   try {
     url = new URL(agent.baseUrl || apiDefaults[kind])
@@ -131,7 +133,7 @@ function outputCap(kind: Kind, turn: Turn, hasTools: boolean, remaining: number)
   const enabled = reasoning ? !['none', 'disabled'].includes(reasoning.value) : kind === 'responses'
   const manual = reasoning?.method === 'manual' ? reasoning.budget! : 0
   const extra = manual || (enabled ? (turn.probe ? 2048 : hasTools ? 16384 : 4096) : 0)
-  const limit = regular + extra
+  const limit = Math.min(regular + extra, turn.maxOutput ?? Infinity)
   const cap = outputRate ? Math.min(limit, Math.floor(remaining / outputRate)) : limit
   if (manual && (remaining <= 0 || cap <= manual))
     throw new Error('The thinking budget exceeds the remaining cost limit.')
@@ -155,7 +157,9 @@ function requestBody(kind: Kind, url: URL, turn: Turn, prompted: boolean) {
     ? [{ type: responses ? 'input_text' : 'text', text: prompt }, ...media.map((m) => mediaBlock(kind, m))]
     : prompt
   const user = { role: 'user', content }
-  const body: Json = { model: agent.model, ...reasoningOptions(kind, agent.reasoning) }
+  // The turn decoder expects one JSON response. Gateways such as 9Router can
+  // stream by default when the caller leaves the format unspecified.
+  const body: Json = { model: agent.model, stream: false, ...reasoningOptions(kind, agent.reasoning) }
   if (responses) {
     // Every turn is self-contained. Don't persist remote conversation state
     // or replay private reasoning items between tool invocations.
@@ -383,9 +387,9 @@ export async function transcribe(
   signal: AbortSignal,
 ): Promise<string> {
   const failure = 'Transcription failed. Check the model and endpoint.'
-  if (agent.provider !== 'openai' && agent.provider !== 'responses' && agent.provider !== 'local')
-    throw new Error(failure)
-  const url = endpoint(agent.provider, agent, key, true)
+  const kind = agent.provider === '9router' ? 'openai' : agent.provider
+  if (kind !== 'openai' && kind !== 'responses' && kind !== 'local') throw new Error(failure)
+  const url = endpoint(kind, agent, key, true)
   if (typeof model !== 'string' || !model.trim() || model.length > 150 || /[\r\n\0]/.test(model))
     throw new Error(failure)
   if (key && (model.includes(key) || wav.includes(key)))
@@ -427,7 +431,10 @@ export function httpAdapter(kind: Kind): Adapter {
     acceptsKey: true,
     async run(turn) {
       const url = endpoint(kind, turn.agent, turn.key)
-      const headers: Record<string, string> = { 'content-type': 'application/json' }
+      const headers: Record<string, string> = {
+        'content-type': 'application/json',
+        accept: 'application/json',
+      }
       if (kind === 'anthropic') headers['anthropic-version'] = '2023-06-01'
       if (turn.key) {
         if (kind === 'anthropic') headers['x-api-key'] = turn.key

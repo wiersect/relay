@@ -9,6 +9,7 @@ export type Attachment = { id: string; name: string; mime: string; size: number;
 export type Upload = { name: string; data: string; share?: boolean }
 export type ModelMedia = Pick<Upload, 'name' | 'data'> & { mime: string }
 export function nativeMedia(provider: string, mime: string) {
+  if (provider === '9router') provider = 'openai'
   if (mime === 'application/pdf') return ['openai', 'responses', 'anthropic'].includes(provider)
   if (mime === 'audio/wav') return provider === 'openai' || provider === 'local'
   return (
