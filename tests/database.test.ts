@@ -155,7 +155,7 @@ test('manual snapshots include committed WAL changes and release upgrades preser
       const saved = JSON.parse(String(db.prepare('SELECT data FROM snapshot WHERE id=1').get()?.data))
       assert.deepEqual(saved.project, store.state.project)
     })
-    setSetting(store.db, 'version', '0.9.0')
+    setSetting(store.db, 'version', '0.0.9')
   } finally {
     store.db.close()
   }
@@ -166,7 +166,7 @@ test('manual snapshots include committed WAL changes and release upgrades preser
     const backups = join(root, 'backups')
     const previous = readdirSync(backups).find((path) => path.includes('-upgrade-'))
     assert.ok(previous)
-    inspect(join(backups, previous), (db) => assert.equal(setting(db, 'version'), '0.9.0'))
+    inspect(join(backups, previous), (db) => assert.equal(setting(db, 'version'), '0.0.9'))
   } finally {
     next.db.close()
   }

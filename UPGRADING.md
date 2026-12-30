@@ -4,23 +4,11 @@ Open **Settings → Software updates** to check releases. The adjacent **Databas
 
 ![Software updates and database controls in Settings](docs/maintenance.png)
 
-## Version 1.3.0
+## Release baseline
 
-This release adds [Team messages and automatic repair](docs/guide.md#team-messages). Existing conversations remain visible under **All builds**. Older messages have no task links or message types. New encrypted exports include these fields and require 1.3.0 or newer to import. Automatic repair is a local opt-in. It starts off on upgrade and after portable import.
+Relay v0.1.0 uses database schema 1 and configuration format 1. This is the first public release. Workspaces marked with a higher application version by an experimental build cannot be opened directly. Keep that workspace intact and use a separate data directory for this release. Never edit the database version by hand.
 
-The database schema and configuration version remain at 1. Startup takes a pre-upgrade snapshot. No manual SQL or configuration edits are needed.
-
-## Version 1.2.0
-
-This release adds [worker recovery and task handoffs](docs/guide.md#recover-a-stalled-build). Existing 1.1.x workspaces start with their workers enabled. New checkpoint fields record availability, holds, pending proposals and scheduled retries. The SQLite schema and configuration version remain at 1. No manual SQL or configuration edits are needed.
-
-Before upgrading, finish or stop outstanding work and keep a recovery snapshot. Encrypted exports carry disabled worker settings and follow-up tasks. Use 1.2.0 or newer to import a transfer containing those fields. Review or dismiss any pending Coordinator suggestions first. Suggestions are local to the original workspace and are excluded from transfers. To go back, restore a pre-upgrade copy with the corresponding older application.
-
-## Patch 1.1.1
-
-The database and configuration formats remain at version 1. For a manual upgrade, install the new dependencies with `npm install` before running `npm start`. The in-app installer handles dependencies automatically. Start the new version on an available port so it can take a snapshot before upgrading the workspace.
-
-New snapshot manifests record whether a configuration file was present. For snapshots from 1.1.0, check the configuration against your own copy before recovery. The older manifest cannot indicate whether an optional configuration file was lost. Recovery checks the key against existing encrypted credentials when available. An empty credential store without two-factor authentication provides no encrypted record for that check.
+Before updating, finish or stop work and create a recovery snapshot. The [worker recovery controls](docs/guide.md#recover-a-stalled-build) and [team messages](docs/guide.md#team-messages) are included. Automatic repair is a local opt-in. It starts off on a new installation and after a portable import.
 
 ## GitHub updates
 
@@ -50,16 +38,17 @@ For a manual upgrade, extract the release into a separate folder and run `npm in
 
 ### Publishing your own release
 
-From a clean checkout, choose a version newer than the installed one. The package already declares 1.3.0. For future releases, use `npm version <new-version> --no-git-tag-version` before building to update both manifests.
+The [CI workflow](https://github.com/wiersect/relay/actions/workflows/ci.yml) checks builds, tests and packaging on Node.js 22.18 and 24 for pull requests and pushes to `main`. The [Release workflow](https://github.com/wiersect/relay/actions/workflows/release.yml) repeats these checks on release tags and publishes the tested Node.js 24 archive with its SHA-256 checksum.
+
+For a future release, update both manifests with `npm version <new-version> --no-git-tag-version`, review the changes and merge them into `main`. Once CI passes, check out the exact commit to release. Write the release notes in a Markdown file outside the repository, then tag the commit.
 
 ```sh
-npm install
-npm test
-npm run build
-npm run release
+tag="v$(node -p "require('./package.json').version")"
+git tag -a "$tag" -F ../release-notes.md
+git push origin "refs/tags/$tag"
 ```
 
-Review and commit the package and lockfile changes. Create a public GitHub release for the corresponding tag `v1.3.0` and upload the resulting **relay.zip** as a release asset. Publish it as the latest stable release. GitHub's auto-generated source archives do not have this asset name. Keep the package name `relay-agent-studio` and both version fields in the lockfile consistent. The packager uses a source allowlist. Review the archive for private files before publication. The updater limits downloads to 32 MiB compressed, 96 MiB expanded and 2,048 entries.
+The tag must match the package version exactly. Its annotation becomes the release notes. The workflow uses the built-in GitHub token. Only the publishing job has write access. The updater expects a release asset named **relay.zip** and the digest provided by GitHub. The packager reads a source allowlist. To inspect the ZIP locally, run `npm ci`, `npm run build`, `npm test` and `npm run release`. The updater limits downloads to 32 MiB compressed, 96 MiB expanded and 2,048 entries.
 
 ## Database and configuration upgrades
 

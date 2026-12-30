@@ -6,6 +6,8 @@
 Give the team a brief, follow the work live, and try the app before you download it.</p>
 
 <p align="center">
+  <a href="https://github.com/wiersect/relay/releases/latest">Latest release</a> ·
+  <a href="https://github.com/wiersect/relay/actions">GitHub Actions</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#example-build">Example build</a> ·
   <a href="#models-and-roles">Models</a> ·
@@ -21,7 +23,7 @@ Give the team a brief, follow the work live, and try the app before you download
 
 ## Quick start
 
-Use **Node.js 24** and npm. The minimum supported version is **Node.js 22.18**. From the project root, install all dependencies, including the development tools used to build the web client.
+[Download relay.zip](https://github.com/wiersect/relay/releases/latest/download/relay.zip) and open the extracted `relay` directory, or clone this repository. Use **Node.js 24** and npm. The minimum supported version is **Node.js 22.18**. From the project root, install all dependencies, including the development tools used to build the web client.
 
 ```sh
 npm install
