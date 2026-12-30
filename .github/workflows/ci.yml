@@ -39,12 +39,11 @@ jobs:
             sudo apt-get install -y --no-install-recommends bubblewrap util-linux
           fi
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run build
+      - name: Build Relay and pack the npm distribution
+        run: npm run pack:npm
       - run: npm test
       - name: Install and test the npm distribution
-        run: |
-          node packaging/pack.mjs
-          npm run test:npm
+        run: npm run test:npm
       - name: Verify the distribution
         run: |
           npm run release
