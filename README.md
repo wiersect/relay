@@ -6,6 +6,7 @@
 Give the team a brief, follow the work live, and try the app before you download it.</p>
 
 <p align="center">
+  <a href="#install-globally-with-npm">npm</a> ·
   <a href="https://github.com/wiersect/relay/releases/latest">Latest release</a> ·
   <a href="https://github.com/wiersect/relay/actions">GitHub Actions</a> ·
   <a href="#quick-start">Quick start</a> ·
@@ -25,14 +26,27 @@ Give the team a brief, follow the work live, and try the app before you download
 
 Use **Node.js 24** (minimum **22.18**). Start in a trusted, private workspace directory. Relay saves your data in `.relay/` and reads an optional `relay.config.json` from that directory. Keep both out of version control.
 
+### Install globally with npm
+
+Use these commands once `@wiersect/relay` is available on the public npm registry. If npm returns `E404`, [run from source](#run-from-source) or [build the npm package locally](UPGRADING.md#building-the-npm-package).
+
+```sh
+npm install -g @wiersect/relay
+relay
+```
+
+Run `relay` again in the same directory to reopen the workspace. Use `relay --help` to choose a port or a different data directory.
+
+For a one-time launch use `npx @wiersect/relay`. For a local install run `npm install @wiersect/relay` and then `npx relay`.
+
+### Run from source
+
 [Download relay.zip](https://github.com/wiersect/relay/releases/latest/download/relay.zip) and open the extracted `relay` directory, or clone this repository. Include development dependencies when installing.
 
 ```sh
 npm install
 npm start
 ```
-
-You can also [build and install the standalone npm package](UPGRADING.md#building-the-npm-package) from the repository.
 
 Open [127.0.0.1:4317](http://127.0.0.1:4317). One process serves the web app and API. Press `Ctrl+C` to stop it.
 
