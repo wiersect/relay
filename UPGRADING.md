@@ -10,6 +10,22 @@ Relay v0.1.0 uses database schema 1 and configuration format 1. This is the firs
 
 Before updating, finish or stop work and create a recovery snapshot. The [worker recovery controls](docs/guide.md#recover-a-stalled-build) and [team messages](docs/guide.md#team-messages) are included. Automatic repair is a local opt-in. It starts off on a new installation and after a portable import.
 
+## Building the npm package
+
+From a checkout that contains the `packaging` directory, build and verify the standalone CLI.
+
+```sh
+npm ci
+npm run pack:npm
+npm run test:npm
+```
+
+Install the resulting tarball in a trusted directory with `npm install /path/to/wiersect-relay-0.1.0.tgz`. Run `npx relay` in that directory, or add `-g` to the install command and run `relay` from your workspace. Use `relay --help` for port and workspace options.
+
+The packaging script compiles the server, copies the built browser assets and creates a scoped `@wiersect/relay` tarball. The smoke test installs it in a clean temporary workspace and runs a complete mock build. Only the tarball is intended for npm publication. The checkout manifest stays private to prevent accidental publication under its internal name.
+
+The GitHub installer is for source installations. For npm installations, save a recovery snapshot and stop Relay before installing a new package. Launch the new version from the same working directory or specify the same `--data` and `--config` paths. Use `relay recover <snapshot directory> <new directory>` for offline recovery.
+
 ## GitHub updates
 
 1. Enter the public GitHub repository as `owner/repository`. The suggested `wiersect/relay` assumes a repository named `relay`. Edit it if you use a different name. Relay makes no request for this suggestion until you check it.

@@ -41,6 +41,10 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run build
       - run: npm test
+      - name: Install and test the npm distribution
+        run: |
+          node packaging/pack.mjs
+          npm run test:npm
       - name: Verify the distribution
         run: |
           npm run release

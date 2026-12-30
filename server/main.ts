@@ -1,6 +1,7 @@
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Engine } from '../engine/engine.ts'
 import { providers } from '../providers/registry.ts'
 import { app } from './http.ts'
@@ -25,7 +26,7 @@ let engine: Engine | undefined
 try {
   const workspace = new Engine(process.env.RELAY_DATA ?? '.relay', adapters, config, path)
   engine = workspace
-  app(workspace, resolve('dist'), server)
+  app(workspace, fileURLToPath(new URL('../dist', import.meta.url)), server)
   const close = () => {
     server.close()
     server.closeAllConnections()

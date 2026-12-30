@@ -23,12 +23,16 @@ Give the team a brief, follow the work live, and try the app before you download
 
 ## Quick start
 
-[Download relay.zip](https://github.com/wiersect/relay/releases/latest/download/relay.zip) and open the extracted `relay` directory, or clone this repository. Use **Node.js 24** and npm. The minimum supported version is **Node.js 22.18**. From the project root, install all dependencies, including the development tools used to build the web client.
+Use **Node.js 24** (minimum **22.18**). Start in a trusted, private workspace directory. Relay saves your data in `.relay/` and reads an optional `relay.config.json` from that directory. Keep both out of version control.
+
+[Download relay.zip](https://github.com/wiersect/relay/releases/latest/download/relay.zip) and open the extracted `relay` directory, or clone this repository. Include development dependencies when installing.
 
 ```sh
 npm install
 npm start
 ```
+
+You can also [build and install the standalone npm package](UPGRADING.md#building-the-npm-package) from the repository.
 
 Open [127.0.0.1:4317](http://127.0.0.1:4317). One process serves the web app and API. Press `Ctrl+C` to stop it.
 

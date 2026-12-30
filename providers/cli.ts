@@ -4,7 +4,7 @@ import { validateReasoning } from '../engine/reasoning.ts'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Adapter, Call, ResponseTurn, Turn, Usage } from '../engine/types.ts'
 
@@ -13,7 +13,7 @@ type Kind = 'codex' | 'claude' | CliConfig
 type Json = Record<string, unknown>
 type Send = (packet: Json) => void
 type McpServer = { name: string; command: string; args: string[]; env: { name: string; value: string }[] }
-const bridge = fileURLToPath(new URL('../protocols/mcp.ts', import.meta.url))
+const bridge = fileURLToPath(new URL('../protocols/mcp' + extname(import.meta.filename), import.meta.url))
 const maxBytes = 4 * 1024 * 1024
 
 function record(value: unknown): value is Json {

@@ -28,6 +28,7 @@ for (const dir of [
   'tests',
   'docs',
   'examples',
+  'packaging',
 ])
   scan(dir)
 for (const path of [

@@ -6,3 +6,4 @@ relay.config.json
 *.log
 .DS_Store
 relay.zip
+wiersect-relay-*.tgz

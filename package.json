@@ -14,6 +14,8 @@
     "mcp": "node protocols/mcp.ts",
     "example:mcp": "node examples/text-server.mjs",
     "recover": "node server/recover.ts",
+    "test:npm": "node packaging/smoke.mjs",
+    "pack:npm": "npm run build && node packaging/pack.mjs",
     "release": "node server/package.ts"
   },
   "dependencies": {
