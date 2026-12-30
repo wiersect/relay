@@ -2,6 +2,8 @@
   "configVersion": 1,
   "updateRepository": "",
   "maxSteps": 30,
+  "modelTimeout": 600,
+  "testTimeout": 120,
   "maxCost": 2,
   "agents": [
     { "name": "Atlas", "role": "Coordinator", "provider": "mock", "model": "relay-demo" },

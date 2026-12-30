@@ -4,6 +4,7 @@ import { routerDefault, type RouterCatalog, type RouterModel, type RouterProfile
 import type { Agent } from './types.ts'
 import type { Store } from './storage.ts'
 import { fetchRouterModels, normalizeRouterUrl } from '../providers/nine-router.ts'
+import { withModelReference } from '../providers/nine-router-limits.ts'
 
 const profileId = '9router'
 const modelsId = '9router.models'
@@ -24,20 +25,23 @@ export function routerProfile(store: Store): RouterProfile {
 export function routerCatalog(store: Store): RouterCatalog {
   const profile = routerProfile(store)
   const raw = profile.choice === 'on' && setting(store.db, modelsId)
-  return { profile, models: raw ? JSON.parse(store.clean(raw)) : [] }
+  // Attach the current reference even for pre-upgrade catalogs, offline.
+  const routes: RouterModel[] = raw ? JSON.parse(store.clean(raw)) : []
+  return { profile, models: routes.map(withModelReference) }
 }
 
 // A catalog can contain thousands of models. Index it once per successful
 // connection or refresh, keeping the cache local to the workspace.
-const limits = new WeakMap<Store, { revision: string; byModel: Map<string, number> }>()
-export function routerOutputLimit(store: Store, model: string) {
+const catalogs = new WeakMap<Store, { revision: string; byModel: Map<string, RouterModel> }>()
+export function routerRoute(store: Store, model: string) {
   const { revision } = routerProfile(store)
-  let index = limits.get(store)
+  let index = catalogs.get(store)
   if (index?.revision !== revision) {
-    const byModel = new Map<string, number>()
-    for (const m of routerCatalog(store).models) if (m.output) byModel.set(m.id, m.output)
+    const byModel = new Map<string, RouterModel>()
+    // A model reference is informational. Only 9Router can cap a request.
+    for (const m of routerCatalog(store).models) byModel.set(m.id, m)
     index = { revision, byModel }
-    limits.set(store, index)
+    catalogs.set(store, index)
   }
   return index.byModel.get(model)
 }
@@ -105,7 +109,8 @@ export function commitRouterChange(store: Store, change: RouterChange) {
   const { previous, profile, models, key } = change
   if (routerProfile(store).revision !== previous) throw Error(stale)
   setSetting(store.db, profileId, JSON.stringify(profile))
-  setSetting(store.db, modelsId, JSON.stringify(models))
+  const routes = models.map(({ reference, possibleDefaults, ...route }) => route)
+  setSetting(store.db, modelsId, JSON.stringify(routes))
   if (!change.refresh) store.setKey(secretId, key ?? '')
 }
 

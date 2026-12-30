@@ -4,11 +4,15 @@ import { minBudget, maxBudget } from '../engine/reasoning.ts'
 import type { Adapter, Agent, Call, ResponseTurn, Turn } from '../engine/types.ts'
 import { maxFileBytes, nativeMedia, type ModelMedia } from '../engine/media.ts'
 import { toolDefinitions } from '../protocols/mcp.ts'
+import { routerRequestModel } from './router-routes.ts'
+import { longRequest } from './long-request.ts'
 
 type Kind = 'openai' | 'anthropic' | 'local' | 'responses'
 type Json = Record<string, unknown>
 const rejected = 'Model rejected the attachment. Try sending text only.'
 const invalidReasoning = 'Reasoning settings rejected. Check the model and provider.'
+const outputLimit = 'Model reached the output limit before finishing.'
+const reasoningOnly = 'Model returned reasoning without a visible answer.'
 
 function endpoint(kind: Kind, agent: Agent, key?: string, transcription = false): URL {
   if (agent.provider === '9router' && !agent.baseUrl)
@@ -19,13 +23,7 @@ function endpoint(kind: Kind, agent: Agent, key?: string, transcription = false)
   } catch {
     throw new Error('Invalid provider URL')
   }
-  if (
-    !['https:', 'http:'].includes(url.protocol) ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash
-  ) {
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
     throw new Error('Use an HTTP(S) base URL without credentials, query parameters or fragments')
   }
   if (key && url.protocol === 'http:' && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
@@ -128,9 +126,11 @@ function outputCap(kind: Kind, turn: Turn, hasTools: boolean, remaining: number)
   const { reasoning, outputRate } = turn.agent
   const regular = turn.probe ? 128 : hasTools ? 8192 : 512
   // Thinking tokens consume the same output allowance as the visible reply.
-  // Keep provider defaults for old agents, but allow room for reasoning when
-  // explicitly enabled or when using a new Responses model with automatic effort.
-  const enabled = reasoning ? !['none', 'disabled'].includes(reasoning.value) : kind === 'responses'
+  // 9Router may select a thinking model even for a combo with no effort
+  // override. Leave room for an answer without changing provider settings.
+  const enabled = reasoning
+    ? !['none', 'disabled'].includes(reasoning.value)
+    : kind === 'responses' || (turn.probe && turn.agent.provider === '9router')
   const manual = reasoning?.method === 'manual' ? reasoning.budget! : 0
   const extra = manual || (enabled ? (turn.probe ? 2048 : hasTools ? 16384 : 4096) : 0)
   const limit = Math.min(regular + extra, turn.maxOutput ?? Infinity)
@@ -146,7 +146,10 @@ function requestBody(kind: Kind, url: URL, turn: Turn, prompted: boolean) {
   const anthropic = kind === 'anthropic'
   const responses = kind === 'responses'
   const { agent, prompt, mcp, media = [] } = turn
-  const tools = mcp.token && !turn.probe ? toolDefinitions(mcp.coordinator) : []
+  const tools =
+    mcp.token && !turn.probe
+      ? toolDefinitions(mcp.coordinator).filter(({ name }) => !turn.suppliedTools?.includes(name))
+      : []
   let system = turn.system
   if (prompted) {
     system +=
@@ -159,7 +162,8 @@ function requestBody(kind: Kind, url: URL, turn: Turn, prompted: boolean) {
   const user = { role: 'user', content }
   // The turn decoder expects one JSON response. Gateways such as 9Router can
   // stream by default when the caller leaves the format unspecified.
-  const body: Json = { model: agent.model, stream: false, ...reasoningOptions(kind, agent.reasoning) }
+  const model = agent.provider === '9router' ? routerRequestModel(agent.model, turn.routerOwner) : agent.model
+  const body: Json = { model, stream: false, ...reasoningOptions(kind, agent.reasoning) }
   if (responses) {
     // Every turn is self-contained. Don't persist remote conversation state
     // or replay private reasoning items between tool invocations.
@@ -228,6 +232,20 @@ function visibleChatText(value: string) {
   }
 }
 
+function chatContent(message: Json) {
+  const { content } = message
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  // Join visible text parts before filtering inline thought tags or checking
+  // for reflected keys. Either may span adjacent parts.
+  return content
+    .map((item) => {
+      const part = object(item)
+      return part.type === 'text' && typeof part.text === 'string' ? part.text : ''
+    })
+    .join('')
+}
+
 function cachedTokens(details: unknown) {
   if (!details || typeof details !== 'object') return
   return count((details as Json).cached_tokens)
@@ -263,7 +281,8 @@ function decode(kind: Kind, data: unknown, turn: Turn, estimatedInput: number): 
     cached = cachedTokens(usage.input_tokens_details)
     output = count(usage.output_tokens)
   } else if (kind === 'anthropic') {
-    if (!Array.isArray(root.content) || root.stop_reason === 'max_tokens') throw new Error()
+    if (!Array.isArray(root.content)) throw new Error()
+    if (root.stop_reason === 'max_tokens') throw new Error(outputLimit)
     for (const item of root.content) {
       const block = object(item)
       if (block.type === 'text' && typeof block.text === 'string') texts.push(block.text)
@@ -275,17 +294,29 @@ function decode(kind: Kind, data: unknown, turn: Turn, estimatedInput: number): 
     if (input !== undefined) input += (cached ?? 0) + (count(usage.cache_creation_input_tokens) ?? 0)
     output = count(usage.output_tokens)
   } else {
-    if (!Array.isArray(root.choices)) throw new Error()
+    if (root.error || !Array.isArray(root.choices)) throw new Error()
     const choice = object(root.choices[0])
-    if (choice.finish_reason === 'length') throw new Error()
+    if (choice.error || choice.finish_reason === 'error' || choice.finish_reason === 'content_filter')
+      throw new Error()
+    if (choice.finish_reason === 'length') throw new Error(outputLimit)
     const message = object(choice.message)
-    if (typeof message.content === 'string') texts.push(visibleChatText(message.content))
+    const content = chatContent(message)
+    const text = visibleChatText(content)
+    if (text) texts.push(text)
     if (Array.isArray(message.tool_calls)) {
       for (const item of message.tool_calls) {
         const fn = object(object(item).function)
         calls.push(call(fn.name, fn.arguments))
       }
     }
+    if (
+      !text.trim() &&
+      !calls.length &&
+      [content, message.reasoning_content, message.reasoning].some(
+        (part) => typeof part === 'string' && part.trim(),
+      )
+    )
+      throw new Error(reasoningOnly)
     input = count(usage.prompt_tokens)
     cached = cachedTokens(usage.prompt_tokens_details) ?? count(usage.prompt_cache_hit_tokens)
     output = count(usage.completion_tokens)
@@ -318,6 +349,8 @@ function decode(kind: Kind, data: unknown, turn: Turn, estimatedInput: number): 
   const cost = (input * turn.agent.inputRate + output * turn.agent.outputRate) / 1_000_000
   result.usage = { input, output, cost, estimated }
   if (cached !== undefined && cached <= input) result.usage.cached = cached
+  // A connection check only needs confirmation and usage, never the provider's text.
+  if (turn.probe) result.text = 'OK'
   return result
 }
 
@@ -341,6 +374,20 @@ async function readText(response: Response, maxBytes: number) {
 
 async function readJson(response: Response, maxBytes = 4 * 1024 * 1024): Promise<unknown> {
   return JSON.parse(await readText(response, maxBytes))
+}
+
+// The long request transport throws socket errors directly. Node fetch wraps
+// them in a TypeError, including when a socket closes after headers arrive.
+function requestFailure(error: unknown, signal: AbortSignal, fallback: string) {
+  if (signal.aborted) return new Error('Provider request canceled')
+  if (error instanceof Error && error.message === outputLimit) return new Error(outputLimit)
+  if (error instanceof Error && error.message === reasoningOnly) return new Error(reasoningOnly)
+  const cause = error instanceof Error ? (error.cause ?? error) : error
+  const code = cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined
+  if (code === 'ECONNREFUSED') return new Error('Provider refused the connection')
+  if (code === 'ECONNRESET' || code === 'EPIPE' || code === 'UND_ERR_SOCKET')
+    return new Error('Provider connection closed unexpectedly')
+  return new Error(fallback)
 }
 
 function retryDelay(header: string | null) {
@@ -445,16 +492,18 @@ export function httpAdapter(kind: Kind): Adapter {
         const request = requestBody(kind, url, turn, prompted)
         let response: Response
         try {
-          response = await fetch(url, {
-            method: 'POST',
-            headers,
-            body: request.body,
-            signal: turn.signal,
-            redirect: 'manual',
-            credentials: 'omit',
-          })
-        } catch {
-          throw new Error(turn.signal.aborted ? 'Provider request canceled' : 'Provider connection failed')
+          response = turn.longRequest
+            ? await longRequest(url, headers, request.body, turn.signal)
+            : await fetch(url, {
+                method: 'POST',
+                headers,
+                body: request.body,
+                signal: turn.signal,
+                redirect: 'manual',
+                credentials: 'omit',
+              })
+        } catch (error) {
+          throw requestFailure(error, turn.signal, 'Provider connection failed')
         }
         if (!response.ok) {
           if ([408, 429, 502, 503, 504].includes(response.status))
@@ -472,16 +521,13 @@ export function httpAdapter(kind: Kind): Adapter {
           }
           // Never include provider-supplied text, headers, URLs or exceptions in logs.
           if (turn.media?.length && [400, 415, 422].includes(response.status)) throw new Error(rejected)
-          if (turn.agent.reasoning && [400, 422].includes(response.status))
-            throw new Error(invalidReasoning)
+          if (turn.agent.reasoning && [400, 422].includes(response.status)) throw new Error(invalidReasoning)
           throw new Error('Provider returned HTTP ' + response.status)
         }
         try {
           return decode(kind, await readJson(response), turn, request.estimatedInput)
-        } catch {
-          throw new Error(
-            turn.signal.aborted ? 'Provider request canceled' : 'Invalid or incomplete model response',
-          )
+        } catch (error) {
+          throw requestFailure(error, turn.signal, 'Invalid or incomplete model response')
         }
       }
     },

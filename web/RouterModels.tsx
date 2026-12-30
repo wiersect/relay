@@ -4,8 +4,53 @@ import type { RouterCatalog, RouterModel, RouterProfile } from '../engine/nine-r
 import { workspaceFetch } from './session'
 import { useI18n } from './i18n'
 
-function Capabilities({ model }: { model: RouterModel }) {
+function TokenLimits({ model }: { model: RouterModel }) {
   const { t, number } = useI18n()
+  const { reference } = model
+  const format = (value?: number) => (value === undefined ? t('Unknown') : number(value))
+  if (!reference && !model.context && !model.output) return <p>{t('Token limits unknown')}</p>
+  return (
+    <>
+      <table className="w-full max-w-sm text-right tabular-nums">
+        <thead>
+          <tr>
+            <th scope="col" className="text-left">
+              {t('Token limits')}
+            </th>
+            <th scope="col" className="pl-2">
+              {t('Context')}
+            </th>
+            <th scope="col" className="pl-2">
+              {t('Max output')}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {reference && (
+            <tr>
+              <th scope="row" className="text-left font-normal" title={reference.id}>
+                {t('Model')} · models.dev
+              </th>
+              <td className="pl-2">{format(reference.context)}</td>
+              <td className="pl-2">{format(reference.output)}</td>
+            </tr>
+          )}
+          <tr>
+            <th scope="row" className="text-left font-normal">
+              {t('9Router route')}
+            </th>
+            <td className="pl-2">{format(model.context)}</td>
+            <td className="pl-2">{format(model.output)}</td>
+          </tr>
+        </tbody>
+      </table>
+      {model.possibleDefaults && <p>{t('9Router may be reporting default limits.')}</p>}
+    </>
+  )
+}
+
+function Capabilities({ model }: { model: RouterModel }) {
+  const { t } = useI18n()
   return (
     <div className="muted space-y-1 text-xs [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -28,17 +73,8 @@ function Capabilities({ model }: { model: RouterModel }) {
             {t('Reasoning')}
           </span>
         )}
-        {model.context && (
-          <span>
-            {t('Context')} · {number(model.context)}
-          </span>
-        )}
-        {model.output && (
-          <span>
-            {t('Max output')} · {number(model.output)}
-          </span>
-        )}
       </div>
+      <TokenLimits model={model} />
       {!!model.levels?.length && (
         <p>
           {t('Thinking levels')} · {model.levels.join(', ')}

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   ArrowRight,
   ArrowRightLeft,
@@ -29,8 +30,7 @@ const labels = {
 const effects = {
   disable: 'Active work stops. Queued tasks wait until you enable this agent or reassign them.',
   enable: 'Queued work can run again. Failed tasks and tasks on hold still need your review.',
-  restart:
-    'The active task starts a fresh attempt. Unpublished changes and pending approvals are discarded.',
+  restart: 'The active task starts a fresh attempt. Unpublished changes and pending approvals are discarded.',
   withdraw:
     'Put this task on hold. Unpublished changes will be discarded. You can resume or reassign it later.',
   retry: 'A new attempt starts from the latest verified files with a fresh budget.',
@@ -113,9 +113,7 @@ function Summary({ board, operation }: { board: Board; operation: Operation }) {
         </div>
       )}
       <p className="text-sm muted">{t(effects[action], { id })}</p>
-      {action === 'retry' && task?.error && (
-        <p className="text-sm text-[var(--bad)]">{event(task.error)}</p>
-      )}
+      {action === 'retry' && task?.error && <p className="text-sm text-[var(--bad)]">{event(task.error)}</p>}
     </div>
   )
 }
@@ -190,9 +188,17 @@ export function WorkerControls({
   )
 }
 
+export function reviewLimits(actions: PanelProps['actions']) {
+  flushSync(() => actions.go('Settings'))
+  const section = document.getElementById('task-limits')
+  section?.scrollIntoView({ block: 'start' })
+  section?.querySelector<HTMLInputElement>('input[name=maxSteps]')?.focus({ preventScroll: true })
+}
+
 function guidance(error: string) {
-  if (/cost limit|step limit|budget/i.test(error))
-    return 'Check the task limits in Settings before retrying.'
+  if (error.includes('Provider timed out.'))
+    return 'Check the provider before retrying. A timed-out request can still finish upstream.'
+  if (/cost limit|step limit|budget/i.test(error)) return 'Check the task limits in Settings before retrying.'
   if (/MCP|previous command|interrupted during/i.test(error))
     return 'Check whether the action already ran before starting another attempt.'
   if (/quota|billing|longer wait/i.test(error)) return effects.retry
@@ -218,6 +224,8 @@ export function TaskRecovery({
   const failed = task.status === 'Failed',
     done = task.status === 'Done'
   const retry = failed || task.held
+  const draft = failed && task.canContinue
+  const raiseLimit = task.steps >= board.limits.maxSteps || task.cost >= board.limits.maxCost
   const disabled = !done && owner?.disabled
   const waiting = task.status === 'Blocked' && !task.held && !disabled
   const pending = waiting
@@ -234,8 +242,7 @@ export function TaskRecovery({
         )
       : pending
   const execute = async (operation: Operation) => {
-    if (await run('recovery', { ...operation, expectedTask: task.id, expectedAttempt: task.attempt }))
-      close()
+    if (await run('recovery', { ...operation, expectedTask: task.id, expectedAttempt: task.attempt })) close()
   }
   const id = task.id
   const form = mode === 'reassign' || mode === 'add'
@@ -246,7 +253,20 @@ export function TaskRecovery({
           <b className="text-[var(--bad)] text-sm block whitespace-pre-wrap">
             {event(task.error || 'Failed')}
           </b>
-          <p className="text-sm">{t(guidance(task.error || ''))}</p>
+          <p className="text-sm">
+            {t(
+              draft
+                ? raiseLimit
+                  ? 'Increase the step limit in Settings to continue this draft without losing edits.'
+                  : 'Continue keeps the draft, steps and cost. Retry starts a new attempt.'
+                : guidance(task.error || ''),
+            )}
+          </p>
+          {((draft && raiseLimit) || /timed out|cost limit|step limit/i.test(task.error ?? '')) && (
+            <button className="accent text-sm underline" onClick={() => reviewLimits(actions)}>
+              {t('Review task limits')}
+            </button>
+          )}
         </div>
       )}
       {disabled && (
@@ -292,9 +312,21 @@ export function TaskRecovery({
               <ArrowRight />
             </button>
           )}
-          {!done && retry && !disabled && (
+          {draft && !raiseLimit && !disabled && (
             <button
               className="btn primary"
+              disabled={busy}
+              onClick={async () => {
+                if (await run('control', { action: 'continue', id, expectedAttempt: task.attempt })) close()
+              }}
+            >
+              <ArrowRight />
+              {t('Continue draft')}
+            </button>
+          )}
+          {!done && retry && !disabled && (
+            <button
+              className={draft ? 'btn' : 'btn primary'}
               disabled={busy}
               onClick={() => execute({ action: 'retry', id })}
             >

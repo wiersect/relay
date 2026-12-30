@@ -1,3 +1,4 @@
+import { requestLimits } from './request-limits.ts'
 import { migrate, readState, configVersion, snapshot, snapshotError } from './database.ts'
 import { validateReasoning } from './reasoning.ts'
 import type { SavedFile } from './attachments.ts'
@@ -17,6 +18,8 @@ export type Config = {
   mcpServers?: Record<string, Target>
   commands?: Record<string, CliConfig>
   agents?: Partial<Agent>[]
+  modelTimeout?: number
+  testTimeout?: number
   maxSteps?: number
   maxCost?: number
 }
@@ -24,6 +27,7 @@ export type Job = {
   repair?: { error: string; advice?: string; consulted?: boolean }
   transientRetried?: boolean
   commandRan?: boolean
+  rejectedCommands?: string[]
   external?: External
   history: string[]
   base: Files
@@ -73,13 +77,7 @@ export function agent(id: string, raw: Partial<Agent>, providers: string[]): Age
   const baseUrl = str(raw.baseUrl ?? '', 1024, true).replace(/\/+$/, '')
   if (baseUrl) {
     const url = new URL(baseUrl)
-    if (
-      !['http:', 'https:'].includes(url.protocol) ||
-      url.username ||
-      url.password ||
-      url.search ||
-      url.hash
-    )
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash)
       throw Error('Use a plain HTTP(S) base URL without credentials or query parameters')
   }
   const rate = (n = 0) => {
@@ -109,7 +107,7 @@ export function limits(v: Board['limits']) {
     v.maxCost > 10000
   )
     throw Error('Use 2–1000 steps and a positive dollar limit up to 10000')
-  return { maxCost: v.maxCost, maxSteps: v.maxSteps }
+  return { maxCost: v.maxCost, maxSteps: v.maxSteps, ...requestLimits(v) }
 }
 function initial(config: Config, providers: string[]): State {
   const defaults = [
@@ -138,7 +136,12 @@ function initial(config: Config, providers: string[]): State {
     messages: [],
     approvals: [],
     paused: false,
-    limits: limits({ maxCost: config.maxCost ?? 2, maxSteps: config.maxSteps ?? 30 }),
+    limits: limits({
+      maxCost: config.maxCost ?? 2,
+      maxSteps: config.maxSteps ?? 30,
+      modelTimeout: config.modelTimeout,
+      testTimeout: config.testTimeout,
+    }),
     revision: 0,
     project: {},
     previous: {},

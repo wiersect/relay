@@ -314,7 +314,7 @@ function validate(data: Portable, store?: Store) {
     record(s.jobs)
     check(!Object.keys(s.jobs).length && Array.isArray(s.approvals) && !s.approvals.length)
     check(typeof s.paused === 'boolean')
-    fields(s.limits, 'maxSteps maxCost')
+    fields(s.limits, 'maxSteps maxCost modelTimeout testTimeout')
     limits(s.limits)
     integer(s.serial)
     integer(s.revision)

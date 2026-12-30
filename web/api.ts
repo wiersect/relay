@@ -1,8 +1,9 @@
 import { workspaceFetch } from './session'
 import type { Agent, Board } from '../engine/types.ts'
-export async function post(path: string, data: unknown) {
+export async function post(path: string, data: unknown, signal?: AbortSignal) {
   const res = await workspaceFetch('/api/' + path, {
     method: 'POST',
+    signal,
     headers: { 'content-type': 'application/json', 'x-relay': '1' },
     body: JSON.stringify(data),
   })

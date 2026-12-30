@@ -1,12 +1,14 @@
 import {
   commitRouterChange,
   routerCredential,
-  routerOutputLimit,
+  routerRoute,
   routerProfile,
   type RouterChange,
 } from './router-connection.ts'
 import { RequestLedger, addUsage, measure, type RequestKind } from './ledger.ts'
-import { validateReasoning, reasoningErrors } from './reasoning.ts'
+import { deadline } from './request-limits.ts'
+import { probeFailure } from './probe-errors.ts'
+import { validateReasoning } from './reasoning.ts'
 import { uploads, modelFiles } from './attachments.ts'
 import { instructions, parseTurn } from './prompts.ts'
 import { randomUUID } from 'node:crypto'
@@ -128,6 +130,7 @@ export class Engine extends EventEmitter {
     const activity = Object.fromEntries([...this.live.values()].map((r) => [r.owner, r.activity]))
     return {
       ...state,
+      tasks: state.tasks.map((t) => (this.canContinue(t) ? { ...t, canContinue: true } : t)),
       nineRouter: routerProfile(this.store),
       activity,
       requestRevision: this.ledger.revision,
@@ -263,8 +266,14 @@ export class Engine extends EventEmitter {
     const reasoning = validateReasoning(a.provider, data.reasoning)
     this.configure({ ...a, reasoning })
   }
-  async probe(data: Partial<Agent> & { key?: string; removeKey?: boolean }) {
+  async probe(
+    data: Partial<Agent> & { key?: string; removeKey?: boolean; routerRevision?: string },
+    canceled?: AbortSignal,
+  ) {
     const { a, key } = this.configure(data, true)
+    const ms = deadline(this.s.limits, !!this.adapters[a.provider].acceptsKey, true)
+    const timeout = AbortSignal.timeout(ms)
+    const signal = canceled ? AbortSignal.any([timeout, canceled]) : timeout
     try {
       await this.invoke(
         {
@@ -272,7 +281,8 @@ export class Engine extends EventEmitter {
           key,
           system: 'Connection test. Reply OK.',
           prompt: 'Reply OK.',
-          signal: AbortSignal.timeout(30000),
+          signal,
+          longRequest: ms >= 300_000,
           probe: true,
           mcp: { port: this.port, token: '', coordinator: false },
           budget: 0.1,
@@ -282,8 +292,7 @@ export class Engine extends EventEmitter {
         data,
       )
     } catch (e) {
-      if (e instanceof Error && reasoningErrors.includes(e.message)) throw e
-      throw Error('Connection failed. Check the provider, credentials, model and endpoint.')
+      throw Error(probeFailure(e, signal))
     }
   }
   remove(id: string) {
@@ -374,10 +383,56 @@ export class Engine extends EventEmitter {
     }
     this.emit('change')
   }
-  control(action: string, id?: string, value?: Board['limits']) {
+  // The step guard runs before a new tool or turn starts. A stopped attempt can
+  // retain its draft and the unstarted queue, including in older checkpoints.
+  // Interrupted commands and portable imports without jobs cannot resume.
+  private canContinue(t: Task) {
+    const j = this.s.jobs[t.id]
+    return (
+      t.status === 'Failed' &&
+      t.error === 'Step limit reached' &&
+      !t.held &&
+      j?.initialized &&
+      j.agreed &&
+      j.steps === t.steps &&
+      j.cost === t.cost &&
+      !j.finished &&
+      !j.issued &&
+      !j.shell &&
+      !j.external &&
+      !this.live.has(t.id) &&
+      !this.s.approvals.some((a) => a.task === t.id)
+    )
+  }
+  private continueTask(id?: string, expectedAttempt?: number) {
+    const s = this.s
+    const t = s.tasks.find((t) => t.id === id)
+    if (!t || t.attempt !== expectedAttempt) throw Error('The assignment changed. Review the task again.')
+    if (!this.canContinue(t)) throw Error('This task cannot continue from its draft.')
+    if (this.getAgent(t.owner).disabled) throw Error('Enable this worker first or choose another one.')
+    if (t.steps >= s.limits.maxSteps) throw Error('Step limit reached')
+    if (t.cost >= s.limits.maxCost) throw Error('Cost limit reached')
+    const before = { ...s }
+    const next: Task = { ...t, status: 'Pending' }
+    delete next.error
+    note(next, 'Task resumed')
+    s.tasks = s.tasks.map((task) => (task === t ? next : task))
+    s.proposals = s.proposals?.filter((p) => current(s, p))
+    this.log(t.owner, 'Task resumed', t.id)
+    try {
+      this.store.save()
+    } catch (error) {
+      Object.assign(s, before)
+      throw error
+    }
+    this.emit('change')
+    this.tick()
+  }
+  control(action: string, id?: string, value?: Board['limits'], expectedAttempt?: number) {
     const s = this.s
     if (action === 'pause') s.paused = true
     else if (action === 'resume') s.paused = false
+    else if (action === 'continue') return this.continueTask(id, expectedAttempt)
     else if (action === 'limits' && value) s.limits = limits(value)
     else if (action === 'stop') {
       for (const t of s.tasks.filter(
@@ -488,6 +543,7 @@ export class Engine extends EventEmitter {
         disabled,
         mock: provider === 'mock',
       })),
+      maxSteps: this.s.limits.maxSteps,
       autoRepair: !!this.s.autoRepair,
       ...(forCoordinator && {
         recentMessages: this.s.messages.slice(-12).map((m) => ({ ...m, text: m.text.slice(0, 600) })),
@@ -499,6 +555,8 @@ export class Engine extends EventEmitter {
       tasks: tasks.map(
         ({
           id,
+          canContinue,
+          steps,
           batch,
           title,
           status,
@@ -516,6 +574,8 @@ export class Engine extends EventEmitter {
           followUp,
           retryAt,
           id,
+          canContinue,
+          steps,
           batch,
           title,
           owner,
@@ -554,7 +614,9 @@ export class Engine extends EventEmitter {
     }
     if (a.provider === '9router') {
       turn.key = routerCredential(this.store, a)
-      turn.maxOutput = routerOutputLimit(this.store, a.model)
+      const route = routerRoute(this.store, a.model)
+      turn.maxOutput = route?.output
+      turn.routerOwner = route?.combo ? 'combo' : route?.owner
     }
     const adapter = this.adapters[a.provider]
     if (!adapter) throw Error('Provider unavailable. Update this agent’s settings.')
@@ -617,24 +679,33 @@ export class Engine extends EventEmitter {
     r.turn = handshake ? '' : randomUUID()
     const files = !r.task ? this.s.chat.find((m) => m.id === r.id)?.attachments : undefined
     const assets = files?.length ? modelFiles(this.store, files, a) : undefined
+    const inbox = this.inbox(a.id, r.task)
     const { system, prompt } = instructions(
       r,
       a,
       this.s.chat,
       this.summary(!r.task),
-      this.inbox(a.id, r.task),
+      inbox,
       diff(r.job.base, r.job.work),
       assets?.references,
+      this.s.limits.maxSteps,
     )
+    const ms = deadline(this.s.limits, !!this.adapters[a.provider]?.acceptsKey)
     const turn: Turn = {
       agent: a,
       prompt,
       ...(assets?.media.length ? { media: assets.media } : {}),
       system,
+      // The prompt already carries the latest board, file list and recent
+      // inbox. After the first read, stop suggesting redundant HTTP tools.
+      suppliedTools: ['board', 'list_files', ...(inbox.length <= 12 ? ['inbox'] : [])].filter((name) =>
+        r.job.history.some((entry) => entry.startsWith(name + ' → ')),
+      ),
       mcp: { port: this.port, token: r.turn, coordinator: !r.task },
       key: this.store.key(r.owner),
       budget: this.s.limits.maxCost - r.job.cost,
-      signal: AbortSignal.any([r.abort.signal, AbortSignal.timeout(300000)]),
+      signal: AbortSignal.any([r.abort.signal, AbortSignal.timeout(ms)]),
+      longRequest: ms >= 300_000 && !!this.adapters[a.provider]?.acceptsKey,
     }
     this.save()
     let result: ResponseTurn
@@ -827,6 +898,7 @@ export class Engine extends EventEmitter {
       case 'run_tests':
         j.verification = name === 'run_tests'
         result = await this.shell(r, string(x.command, 8192))
+        if (result === undefined) return // Rejection was recorded with the decision.
         break
     }
     r.abort.signal.throwIfAborted()
@@ -911,30 +983,74 @@ export class Engine extends EventEmitter {
     return join(this.store.dir, 'workspaces', r.owner, r.id)
   }
   approve(id: string, allow: boolean) {
+    if (typeof allow !== 'boolean') throw Error('Choose approve or reject')
     const a = this.s.approvals.find((a) => a.id === id)
     const r = a && this.live.get(a.task)
-    if (!r?.wait || this.s.paused) throw Error('Resume work before deciding this request')
-    if (!a || Boolean(a.mcp) !== Boolean(r.job.external)) throw Error('MCP approval is no longer valid.')
-    if (allow) r.job.commandRan = true
+    if (this.s.paused) throw Error('Resume work before deciding this request')
+    if (
+      !a ||
+      !r?.wait ||
+      this.closed ||
+      r.abort.signal.aborted ||
+      r.owner !== a.agent ||
+      this.s.jobs[r.id] !== r.job ||
+      Boolean(a.mcp) !== Boolean(r.job.external)
+    )
+      throw Error(a?.mcp ? 'MCP approval is no longer valid.' : 'Command approval is no longer valid.')
+    // Stage the decision without changing the live job or resolving its waiter.
+    // A failed checkpoint must leave the same approval available for review.
+    const before = { ...this.s }
+    const next = { ...r.job }
+    if (allow) next.commandRan = true
+    else next.queue = [] // Later calls in the batch may depend on the denied action.
+    if (a.mcp && next.external) {
+      next.external = { ...next.external, ...(allow ? { issued: true } : { rejected: true }) }
+      this.log(r.owner, allow ? 'MCP call approved.' : 'MCP call rejected.', r.task?.id)
+    } else {
+      if (!r.task || next.shell !== a.command || !!next.verification !== a.verification)
+        throw Error('Command approval is no longer valid.')
+      next.issued = allow
+      if (!allow) {
+        next.shell = undefined
+        next.verification = false
+        if (a.verification) next.tested = false
+        next.rejectedCommands = [...(next.rejectedCommands ?? []), a.command.trim()]
+        remember(
+          next,
+          (a.verification ? 'run_tests' : 'shell') +
+            ' → Command rejected by user. It did not run. The rest of that batch was canceled. ' +
+            'Do not repeat this command. Continue with permitted tools and report missing verification. ' +
+            JSON.stringify(a.command),
+        )
+      }
+      this.log(r.owner, allow ? 'Command approved' : 'Command rejected', r.id)
+    }
+    this.s.approvals = this.s.approvals.filter((a) => a.id !== id)
+    this.s.jobs = { ...this.s.jobs, [r.id]: next }
+    try {
+      this.store.save()
+    } catch (error) {
+      Object.assign(this.s, before)
+      throw error
+    }
+    this.s.jobs[r.id] = Object.assign(r.job, next)
     const done = r.wait
     r.wait = undefined
-    this.s.approvals = this.s.approvals.filter((a) => a.id !== id)
-    if (a.mcp && r.job.external) {
-      if (allow) r.job.external.issued = true
-      else {
-        // Preserve a rejection even if the process stops before the waiting turn resumes.
-        r.job.external.rejected = true
-      }
-      this.log(r.owner, allow ? 'MCP call approved.' : 'MCP call rejected.', r.task?.id)
-      this.save()
-      done(allow)
-      return
-    }
-    r.job.issued = allow
-    if (!allow) this.fail(r.task!, 'Command rejected by user')
-    this.log(r.owner, allow ? 'Command approved' : 'Command rejected', r.id)
-    this.save()
+    if (!allow) r.activity = r.task?.title ?? 'Responding to you'
     done(allow)
+    this.emit('change')
+  }
+  private waitForApproval(r: Live) {
+    r.activity = 'Awaiting approval'
+    return new Promise<boolean>((resolve, reject) => {
+      const abort = () => reject(Error('Stopped'))
+      r.wait = (allowed) => {
+        r.abort.signal.removeEventListener('abort', abort)
+        resolve(allowed)
+      }
+      r.abort.signal.addEventListener('abort', abort, { once: true })
+      this.save()
+    })
   }
   private async external(r: Live, request: External) {
     const { job: j, owner, id } = r
@@ -945,7 +1061,12 @@ export class Engine extends EventEmitter {
     const destination = this.extensions.destination(owner, request)
     const command = destination + '\n' + JSON.stringify(JSON.parse(request.input), null, 2)
     const existing = this.s.approvals.find((a) => a.task === id)
-    if (existing && (existing.command !== command || existing.mcp !== request.server + '.' + request.tool))
+    if (
+      existing &&
+      (existing.agent !== owner ||
+        existing.command !== command ||
+        existing.mcp !== request.server + '.' + request.tool)
+    )
       throw Error('MCP approval is no longer valid.')
     j.external = request
     if (!existing)
@@ -958,16 +1079,7 @@ export class Engine extends EventEmitter {
         verification: false,
         mcp: request.server + '.' + request.tool,
       })
-    r.activity = 'Awaiting approval'
-    const approved = await new Promise<boolean>((resolve, reject) => {
-      const abort = () => reject(Error('Stopped'))
-      r.wait = (allowed) => {
-        r.abort.signal.removeEventListener('abort', abort)
-        resolve(allowed)
-      }
-      r.abort.signal.addEventListener('abort', abort, { once: true })
-      this.save()
-    })
+    const approved = await this.waitForApproval(r)
     r.abort.signal.throwIfAborted()
     if (!approved) {
       delete j.external
@@ -987,8 +1099,18 @@ export class Engine extends EventEmitter {
     const { job: j, owner, id } = r
     if (/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(command))
       throw Error('Invalid shell control characters')
+    if (j.rejectedCommands?.includes(command.trim())) throw Error('Command rejected by user')
+    const existing = this.s.approvals.find((a) => a.task === id)
+    if (
+      existing &&
+      (existing.mcp ||
+        existing.agent !== owner ||
+        existing.command !== command ||
+        existing.verification !== !!j.verification)
+    )
+      throw Error('Command approval is no longer valid.')
     j.shell = command
-    if (!this.s.approvals.some((a) => a.task === id)) {
+    if (!existing) {
       this.s.approvals.push({
         id: randomUUID(),
         task: id,
@@ -999,16 +1121,13 @@ export class Engine extends EventEmitter {
       })
       this.log(owner, 'Awaiting approval for ' + command, id)
     }
-    r.activity = 'Awaiting approval'
-    const approved = await new Promise<boolean>((resolve, reject) => {
-      r.wait = resolve
-      r.abort.signal.addEventListener('abort', () => reject(Error('Stopped')), { once: true })
-      this.save()
-    })
+    const approved = await this.waitForApproval(r)
     r.abort.signal.throwIfAborted()
     if (!approved) {
-      r.abort.abort()
-      throw Error('Command rejected by user')
+      // CLI tools need an explicit error. A queued worker instead gets the
+      // persisted denial on its next turn, including after a host restart.
+      if (r.busy) throw Error('Command rejected by user')
+      return
     }
     r.activity = 'Running approved command'
     this.save()
@@ -1041,11 +1160,7 @@ export class Engine extends EventEmitter {
       throw Error('Project changed after your command. Retry on the latest version.')
     let checks: string[]
     try {
-      checks = verify(
-        merged,
-        present.length ? present : changed.length ? Object.keys(merged) : [],
-        j.tested,
-      )
+      checks = verify(merged, present.length ? present : changed.length ? Object.keys(merged) : [], j.tested)
     } catch (error) {
       // Only a failed built-in check can schedule repair. Keep the private
       // draft and the existing budget. Never carry queued calls past finish.
@@ -1127,7 +1242,9 @@ export class Engine extends EventEmitter {
         if (request.direct) j.finished = result || 'OK'
         else remember(j, 'mcp_call → ' + JSON.stringify(result))
       } else if (j.shell) {
-        remember(j, 'shell → ' + (await this.shell(r, j.shell)))
+        const name = j.verification ? 'run_tests' : 'shell'
+        const output = await this.shell(r, j.shell)
+        if (output !== undefined) remember(j, name + ' → ' + JSON.stringify(output))
       } else if (j.queue.length) {
         const call = j.queue[0]
         await this.tool(r, call, true)

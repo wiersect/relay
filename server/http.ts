@@ -244,7 +244,7 @@ export function app(engine: Engine, root = resolve('dist'), server = createServe
             engine.decide(data.id, data.allow)
             break
           case '/api/control':
-            engine.control(data.action, data.id, data.limits)
+            engine.control(data.action, data.id, data.limits, data.expectedAttempt)
             break
           case '/api/approval':
             if (typeof data.allow !== 'boolean') throw Error('Choose approve or reject')
@@ -259,9 +259,12 @@ export function app(engine: Engine, root = resolve('dist'), server = createServe
           case '/api/remove':
             engine.remove(data.id)
             break
-          case '/api/test':
-            await engine.probe(data)
+          case '/api/test': {
+            const canceled = new AbortController()
+            res.once('close', () => canceled.abort())
+            await engine.probe(data, canceled.signal)
             break
+          }
           default:
             return json({ error: 'Unknown API route' }, 404)
         }

@@ -5,6 +5,9 @@ import { createServer, type RequestListener } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { setting, setSetting } from '../engine/database.ts'
+import { commitRouterChange, routerCatalog, routerRoute } from '../engine/router-connection.ts'
+import { Store } from '../engine/storage.ts'
 import { detectNineRouter, fetchRouterModels, normalizeRouterUrl } from '../providers/nine-router.ts'
 
 function directory(t: TestContext) {
@@ -175,6 +178,113 @@ test('explicit model discovery keeps chat models, combos and safe capabilities, 
   ])
   await fetchRouterModels(url + '/gateway/v1', undefined)
   assert.deepEqual(requests, ['Bearer ' + key, undefined])
+})
+
+test('model references distinguish a shared model from each route and the 9Router defaults', async (t) => {
+  const defaults = { context_length: 200000, max_completion_tokens: 64000 }
+  const data = [
+    { id: 'cx/gpt-6.3-astra', context_length: 272000, max_completion_tokens: 128000 },
+    { id: 'openrouter/openai/gpt-6.3-astra', context_length: 1050000, max_completion_tokens: 128000 },
+    { id: 'other/gpt-6.3-astra', ...defaults },
+    { id: 'cx/gpt-6-astra[1m](high)', context_length: 872000, max_completion_tokens: 128000 },
+    { id: 'openrouter/anthropic/claude-opus-5.6', ...defaults },
+    { id: 'anthropic/claude-sonnet-4-5', ...defaults },
+    { id: 'custom/unknown', ...defaults },
+    { id: 'openai/gpt-5.4-mini' },
+    { id: 'gemini/gemini-2.5-pro' },
+    { id: 'nvidia/nemotron-3.5-lightning-30b-a3b' },
+    { id: 'nvidia/nvidia/nemotron-3.5-lightning-30b-a3b' },
+    { id: 'openrouter/unrelated/gpt-6.3-astra' },
+    { id: 'lab/gpt-6.3-astra-custom' },
+    { id: 'lab/astra' },
+    { id: 'lab/foo[1m]' },
+  ]
+  const requests: string[] = []
+  const { url } = await listen(t, (req, res) => {
+    requests.push(req.url!)
+    res.end(JSON.stringify({ data }))
+  })
+  const rows = await fetchRouterModels(url, undefined)
+  assert.deepEqual(requests, ['/v1/models'])
+  assert.deepEqual(rows.map((m) => m.id), data.map((m) => m.id))
+  const astra = { id: 'openai/gpt-6.3-astra', context: 1050000, output: 128000 }
+  assert.equal(rows[0].context, 272000)
+  assert.deepEqual(rows[0].reference, astra)
+  assert.equal(rows[1].context, 1050000)
+  assert.equal(rows[1].reference, undefined)
+  assert.equal(rows[2].possibleDefaults, true)
+  assert.equal(rows[2].context, 200000)
+  assert.equal(rows[2].output, 64000)
+  assert.deepEqual(rows[2].reference, astra)
+  assert.equal(rows[3].context, 872000)
+  assert.equal(rows[3].reference?.context, 1050000)
+  assert.equal(rows[4].reference?.context, 1000000)
+  assert.equal(rows[5].possibleDefaults, undefined)
+  assert.equal(rows[5].reference, undefined)
+  assert.equal(rows[6].possibleDefaults, true)
+  assert.equal(rows[6].reference, undefined)
+  assert.equal(rows[7].reference?.context, 400000)
+  assert.equal(rows[8].reference?.context, 1048576)
+  assert.equal(rows[8].context, undefined)
+  assert.equal(rows[8].output, undefined)
+  assert.equal(rows[9].reference?.id, 'nvidia/nemotron-3.5-lightning')
+  assert.deepEqual(rows[9].reference, rows[10].reference)
+  for (const row of rows.slice(11)) assert.equal(row.reference, undefined)
+})
+
+test('model metadata accepts explicit token counts and preserves combo minima', async (t) => {
+  const key = '987654321'
+  const data = [
+    {
+      id: 'gpt-6.3-astra',
+      owned_by: 'combo',
+      context_length: 200000,
+      max_completion_tokens: 2048,
+      capabilities: { contextWindow: 1050000, maxOutput: 128000 },
+    },
+    { id: 'lab/one', contextWindow: 1048576, maxOutputTokens: '128000' },
+    { id: 'lab/two', context_length: 0, limit: { context: 32768, output: 4096 } },
+    { id: 'lab/three', top_provider: { context_length: '12345', max_completion_tokens: 1024 } },
+    { id: 'lab/four', capabilities: { context_window: '500000', max_output_tokens: 512 } },
+    { id: 'lab/five', context_length: '1M', max_completion_tokens: '1e5', max_input_tokens: 120000 },
+    { id: 'lab/six', context_length: 1e24, max_completion_tokens: -1, limit: { context: true, output: 2.3 } },
+    { id: 'lab/seven', context_length: key, capabilities: { maxOutputTokens: key } },
+  ]
+  const { url } = await listen(t, (_req, res) => res.end(JSON.stringify({ data })))
+  const [combo, ...rows] = await fetchRouterModels(url, key)
+  assert.deepEqual(combo, { id: 'gpt-6.3-astra', owner: 'combo', combo: true, context: 200000, output: 2048 })
+  assert.deepEqual(rows.map(({ context, output }) => [context, output]), [
+    [1048576, 128000],
+    [32768, 4096],
+    [12345, 1024],
+    [500000, 512],
+    [undefined, undefined],
+    [undefined, undefined],
+    [undefined, undefined],
+  ])
+})
+
+test('legacy cache gains offline model references without changing stored or enforced limits', (t) => {
+  const store = new Store(directory(t), {}, ['mock'])
+  try {
+    const profile = { choice: 'on' as const, baseUrl: 'https://example.test/v1', revision: 'a', hasKey: false }
+    const routes = [
+      { id: 'cx/gpt-6.3-astra', owner: 'cx', combo: false, context: 272000 },
+      { id: 'cc/claude-opus-5-6', owner: 'cc', combo: false, context: 200000, output: 8192 },
+    ]
+    setSetting(store.db, '9router', JSON.stringify(profile))
+    setSetting(store.db, '9router.models', JSON.stringify(routes))
+    const { models } = routerCatalog(store)
+    assert.equal(models[0].reference?.output, 128000)
+    assert.equal(models[1].reference?.output, 128000)
+    assert.equal(routerRoute(store, routes[0].id)?.output, undefined)
+    assert.equal(routerRoute(store, routes[1].id)?.output, 8192)
+    commitRouterChange(store, { models, profile: { ...profile, revision: 'b' }, previous: 'a', refresh: true })
+    assert.deepEqual(JSON.parse(setting(store.db, '9router.models')), routes)
+    assert.deepEqual(routerCatalog(store).models, models)
+  } finally {
+    store.db.close()
+  }
 })
 
 test('model discovery rejects redirects, invalid data and excessive responses without echoing errors', async (t) => {

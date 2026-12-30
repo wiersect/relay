@@ -12,6 +12,7 @@ type Request = {
   body: {
     model: string
     stream?: boolean
+    reasoning_effort?: string
     system?: string
     max_tokens: number
     messages: { role: string; content: string }[]
@@ -140,6 +141,116 @@ test('requests JSON for a 9Router combo during both connection checks and tool t
   }
 })
 
+test('9Router probes allow for automatic reasoning within model and cost limits', async (t) => {
+  const { base, requests } = await fake(t, (res) => res.end(message('Private test answer')))
+  const probe = { ...turn(base), probe: true }
+  probe.agent.provider = '9router'
+  probe.agent.inputRate = 0
+  const adapter = httpAdapter('openai')
+  assert.equal((await adapter.run(probe)).text, 'OK')
+  await adapter.run({ ...probe, maxOutput: 1024 })
+  await adapter.run({ ...probe, budget: 100 / 1e6 })
+  probe.agent.reasoning = { method: 'effort', value: 'none' }
+  await adapter.run(probe)
+  assert.deepEqual(
+    requests.map(({ body }) => body.max_tokens),
+    [2176, 1024, 20, 128],
+  )
+  assert.ok(requests.every(({ body }) => body.stream === false && !body.tools))
+  assert.ok(!('reasoning_effort' in requests[0].body))
+  assert.equal(requests[3].body.reasoning_effort, 'none')
+})
+
+test('chat text parts preserve visible answers and keep reasoning private', async (t) => {
+  const content = [
+    { type: 'reasoning', text: 'PRIVATE' },
+    { type: 'text', text: '<think>PRI' },
+    { type: 'text', text: 'VATE</think>O' },
+    { type: 'text', text: 'K' },
+  ]
+  const { base } = await fake(t, (res) => {
+    const message = { reasoning_content: 'PRIVATE', content }
+    res.end(JSON.stringify({ choices: [{ message }], usage: { prompt_tokens: 20, completion_tokens: 9 } }))
+  })
+  const result = await httpAdapter('openai').run(turn(base))
+  assert.equal(result.text, 'OK')
+  assert.equal(result.usage?.output, 9)
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE/)
+})
+
+test('9Router rejects incomplete, private and error replies without replaying probes', async (t) => {
+  const invalid = 'Invalid or incomplete model response'
+  const limit = 'Model reached the output limit before finishing.'
+  const reasoning = 'Model returned reasoning without a visible answer.'
+  const choice = (content: unknown, finish_reason = 'stop') => ({ message: { content }, finish_reason })
+  const reflected = [key.slice(0, 3), key.slice(3)].map((text) => ({ type: 'text', text }))
+  const cases: [object, string][] = [
+    [{ choices: [choice('partial', 'length')] }, limit],
+    [{ choices: [{ message: { content: null, reasoning_content: key } }] }, reasoning],
+    [{ choices: [choice('<think>' + key)] }, reasoning],
+    [{ choices: [choice('')] }, invalid],
+    [{ choices: [choice('partial', 'error')] }, invalid],
+    [{ choices: [choice('OK')], error: { message: key } }, invalid],
+    [{ choices: [choice(reflected)] }, invalid],
+  ]
+  let body: object
+  const { base, requests } = await fake(t, (res) => res.end(JSON.stringify(body)))
+  const probe = { ...turn(base), probe: true }
+  probe.agent.provider = '9router'
+  for (const [reply, message] of cases) {
+    body = reply
+    await assert.rejects(httpAdapter('openai').run(probe), { message })
+  }
+  assert.equal(requests.length, cases.length)
+})
+
+test('fetch and body socket failures return fixed diagnostics without retries', async (t) => {
+  let code = ''
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    if (code === 'EPIPE') throw Object.assign(new Error(key), { code })
+    const failure = new TypeError(key, { cause: { code, message: key } })
+    if (code !== 'UND_ERR_SOCKET') throw failure
+    return new Response(new ReadableStream({ start: (controller) => controller.error(failure) }))
+  })
+  const probe = { ...turn('http://127.0.0.1:1'), probe: true }
+  probe.agent.provider = '9router'
+  const cases = {
+    ECONNREFUSED: 'Provider refused the connection',
+    ECONNRESET: 'Provider connection closed unexpectedly',
+    EPIPE: 'Provider connection closed unexpectedly',
+    UND_ERR_SOCKET: 'Provider connection closed unexpectedly',
+    UNKNOWN: 'Provider connection failed',
+  }
+  for (const [value, message] of Object.entries(cases)) {
+    code = value
+    await assert.rejects(httpAdapter('openai').run(probe), { message })
+  }
+  assert.equal(fetch.mock.callCount(), Object.keys(cases).length)
+})
+
+test('long 9Router probes keep the same request and never replay a dropped connection', async (t) => {
+  const { base, requests } = await fake(t, (res, request) => {
+    if (request.body.model === 'dropped') return res.destroy()
+    res.end(message('Ready'))
+  })
+  const fetch = t.mock.method(globalThis, 'fetch')
+  const probe = { ...turn(base), probe: true, longRequest: true }
+  probe.agent.provider = '9router'
+  const adapter = httpAdapter('openai')
+  assert.equal((await adapter.run(probe)).text, 'OK')
+  probe.agent.model = 'dropped'
+  await assert.rejects(adapter.run(probe), { message: 'Provider connection closed unexpectedly' })
+  assert.equal(requests.length, 2)
+  assert.equal(fetch.mock.callCount(), 0)
+  for (const { headers, body, path } of requests) {
+    assert.equal(headers.accept, 'application/json')
+    assert.equal(headers.authorization, 'Bearer ' + key)
+    assert.equal(path, '/v1/chat/completions')
+    assert.equal(body.stream, false)
+    assert.equal(body.tools, undefined)
+  }
+})
+
 test('Anthropic messages accepts text and tool_use, skips thinking and sends worker schemas', async (t) => {
   const { base, requests } = await fake(t, (res) =>
     res.end(
@@ -242,8 +353,7 @@ test('errors, credentials, reflected keys and redirects cannot be propagated to 
   for (const path of ['/redirect', '/error', '/plain', '/nested', '/huge', '/bad']) {
     await assert.rejects(
       adapter.run(turn(base + path)),
-      (error) =>
-        error instanceof Error && !error.message.includes(key) && /HTTP|Invalid/.test(error.message),
+      (error) => error instanceof Error && !error.message.includes(key) && /HTTP|Invalid/.test(error.message),
     )
   }
   await assert.rejects(adapter.run({ ...turn(base), prompt: 'private ' + key }), /Remove credentials/)
@@ -295,4 +405,16 @@ test('cache reads are included once and cache writes are not reported as hits', 
     assert.equal(usage?.cached, model === 'malformed' ? undefined : 55)
     assert.equal(usage?.cost, 210 / 1e6)
   }
+})
+
+test('HTTP tool menus stop suggesting polls after a read, retaining file reads and submission', async (t) => {
+  const { base, requests } = await fake(t, (res) => res.end(message('OK')))
+  const input = turn(base)
+  input.mcp.coordinator = false
+  input.suppliedTools = ['board', 'list_files', 'inbox']
+  await httpAdapter('openai').run(input)
+  const tools = requests[0].body.tools as { function: { name: string } }[]
+  const names = tools.map((t) => t.function.name)
+  for (const name of input.suppliedTools) assert.ok(!names.includes(name))
+  for (const name of ['read_file', 'write_file', 'finish', 'ask_help']) assert.ok(names.includes(name))
 })

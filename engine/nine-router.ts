@@ -11,6 +11,7 @@ export type RouterDetection = {
   version?: string
   service: 'online' | 'offline' | 'unknown'
 }
+export type ModelReference = { id: string; context: number; output?: number }
 export type RouterModel = {
   id: string
   owner: string
@@ -18,8 +19,11 @@ export type RouterModel = {
   tools?: boolean
   vision?: boolean
   reasoning?: boolean
+  // Only the limits returned for this exact route belong in context/output.
   context?: number
   output?: number
+  reference?: ModelReference
+  possibleDefaults?: boolean
   levels?: string[]
 }
 export type RouterCatalog = { profile: RouterProfile; models: RouterModel[] }

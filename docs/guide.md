@@ -124,6 +124,10 @@ For example, assign Atlas to a combo named `relay-team`, use `lab/dev` for Nova,
 
 ![Example catalog with a direct model and a combo from a local test gateway](9router-catalog.png)
 
+**Model and route limits.** If a route differs from a known model, Relay shows both rows. The model row uses a bundled [models.dev](https://models.dev/) reference. The route row shows the values reported for that particular 9Router ID. For example, a model may support over a million tokens while one gateway route reports 272,000. A warning identifies possible generic gateway defaults. A missing value is unknown. Combos keep their own limits. Relay never expands an output budget based on a reference value. Maintainers can regenerate the local table using the command in [refresh-model-limits.mjs](../providers/refresh-model-limits.mjs).
+
+**NVIDIA NIM.** Choose the catalog ID in Settings. For native NVIDIA models, 9Router 0.6.x can shorten the vendor path in its model list. Relay restores that path in the outgoing payload and retains the catalog ID in settings and analytics. Nested IDs such as `nvidia/qwen/qwen4-35b-a3b` already include a vendor.
+
 **Routing and usage.** Relay sends [OpenAI-compatible requests](https://github.com/decolua/9router/blob/master/gitbook/content/en/integration/other-tools.md) to `/v1/chat/completions` and requests a single JSON response. The engine applies the catalog’s reported output cap alongside each task’s budget. Leave reasoning at the provider default if the route’s accepted options are unclear. 9Router handles upstream account selection, fallback rules and routing. **Usage & Analytics** shows Relay’s requests by configured model or combo. Use the 9Router dashboard for individual upstream accounts, quotas and routing history. Enter per-agent prices in Relay if you want cost estimates.
 
 **Changes and recovery.** Use **Refresh models** after changing the gateway catalog. An unsuccessful refresh keeps the previous catalog. Editing the shared connection affects every linked agent. Wait for running work to finish and enter a new key when switching endpoints. **Disconnect** forgets the key and catalog, stops automatic detection and retains linked agents’ model choices. Reconnect or choose another provider for those agents before continuing work. Portable database transfers also require reconnection. Local recovery snapshots retain the encrypted connection.
@@ -204,6 +208,8 @@ Open **Task board** and select the task. The dialog shows the last progress note
 
 | Symptom | What to do |
 | --- | --- |
+| A worker reaches the step limit | Choose **Review task limits**. Raise **Max steps** and save, then reopen the task and choose **Continue draft** if available. |
+| A model or connection test times out | Inspect the provider’s request log before retrying. The original call may have completed upstream. Adjust the HTTP timeouts in **Settings → Task limits**. |
 | An API is temporarily busy | Wait for the scheduled retry shown on the task. The Coordinator stays available. |
 | A worker freezes or its CLI exits | For active work, open **Agents**, select the worker and choose **Restart agent**. If the task has already failed, open the task and choose **Retry task** or **Reassign**. |
 | An agent has no credits or its model is unavailable | Disable that worker in **Agents**. Reassign its unfinished tasks, or edit the connection, test it and enable the worker. Failed tasks still require an explicit retry. |
@@ -216,6 +222,12 @@ Open **Task board** and select the task. The dialog shows the last progress note
 ![Moving an on-hold task from Nova to Finn in the task board](reassign.png)
 
 **What a restart does.** Workers run on demand. Restarting a worker cancels its current attempt and schedules a new one. Relay cannot start an independent model service or sign a CLI back in. Disabling a worker stops its running task and prevents new assignments. Turning it back on releases ordinary queued work. Held and failed tasks stay stopped. If the agent had already been allowed to run a command or external tool, check its effect before retrying.
+
+**Step limits and drafts.** Each model turn and each tool call uses one step. Approving a request does not reset the counter. Relay includes the remaining steps in model requests and avoids suggesting repeated polls for information already supplied. **Continue draft** preserves the attempt, files, cost, steps and unstarted calls when work stopped at a step boundary with a valid local draft. Raising a limit alone does not restart a failed job. An interrupted command or a portable import without a private draft requires a fresh attempt.
+
+**Rejecting a command.** Relay records the denial, cancels the remaining calls in that batch and lets the worker revise its approach within the remaining budget. The same command cannot run again in that attempt. Rejecting a test never counts as verification. A project requiring an external test must still pass an approved one.
+
+**Timeouts.** HTTP chat, contract and worker turns default to 600 seconds per request. HTTP connection tests default to 120 seconds and can be canceled. Choose 5–1,800 seconds for each in **Settings → Task limits**. For a new workspace use `modelTimeout` and `testTimeout` in the configuration file. Changes apply to new requests. Separate limits apply to CLI agents, helper consultations and shell commands. Gateways can enforce shorter timeouts. Connection tests may incur charges, including when canceled.
 
 **What survives.** Task IDs, progress, contracts, dependencies, verified files and usage history remain. Retry, resume, handoff and restart begin from the latest verified project with a new attempt budget. Unpublished drafts and old approval requests are discarded. Late responses cannot publish over a replacement attempt. **Pause** instead if you want to keep work in progress. Approved commands can finish while paused.
 

@@ -191,6 +191,23 @@ export const nineRouter = {
   Vision: ['Analisis gambar', 'การวิเคราะห์ภาพ', '视觉', 'Vision', 'Analisis imej'],
   Context: ['Konteks', 'บริบท', '上下文', 'Contexte', 'Konteks'],
   'Max output': ['Output maks.', 'ผลลัพธ์สูงสุด', '最大输出', 'Sortie max.', 'Output maks.'],
+  'Token limits': ['Batas token', 'ขีดจำกัดโทเคน', '词元上限', 'Limites de jetons', 'Had token'],
+  '9Router route': ['Rute 9Router', 'เส้นทาง 9Router', '9Router 路由', 'Route 9Router', 'Laluan 9Router'],
+  Unknown: ['Tidak diketahui', 'ไม่ทราบ', '未知', 'Inconnu', 'Tidak diketahui'],
+  'Token limits unknown': [
+    'Batas token tidak diketahui',
+    'ไม่ทราบขีดจำกัดโทเคน',
+    '词元上限未知',
+    'Limites de jetons inconnues',
+    'Had token tidak diketahui',
+  ],
+  '9Router may be reporting default limits.': [
+    '9Router mungkin menampilkan batas bawaan.',
+    '9Router อาจแสดงขีดจำกัดเริ่มต้น',
+    '9Router 返回的可能是默认上限。',
+    '9Router indique peut-être les limites par défaut.',
+    '9Router mungkin memaparkan had lalai.',
+  ],
   'This route may not support tool calls.': [
     'Rute ini mungkin tidak mendukung pemanggilan alat.',
     'เส้นทางนี้อาจไม่รองรับการเรียกใช้เครื่องมือ',

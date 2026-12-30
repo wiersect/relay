@@ -4,6 +4,7 @@ import { get as httpGet, type IncomingMessage } from 'node:http'
 import { get as httpsGet } from 'node:https'
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 import { routerDefault, type RouterDetection, type RouterModel } from '../engine/nine-router.ts'
+import { withModelReference } from './nine-router-limits.ts'
 
 const invalidUrl = 'Use a local HTTP or HTTPS 9Router URL.'
 const invalidKey = '9Router requires a valid API key.'
@@ -172,9 +173,59 @@ export async function detectNineRouter(
   return { ...cli, service: status }
 }
 
-const levels = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'thinking'])
-function tokens(value: unknown) {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined
+const levels = new Set([
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultra',
+  'thinking',
+  'persistent',
+])
+
+function tokens(key: string | undefined, ...candidates: unknown[]) {
+  for (const value of candidates) {
+    const n = typeof value === 'string' && /^[1-9]\d{0,15}$/.test(value) ? Number(value) : value
+    if (typeof n === 'number' && Number.isSafeInteger(n) && n > 0 && !(key && String(n).includes(key)))
+      return n
+  }
+}
+
+function routeLimits(row: Record<string, unknown>, caps: Record<string, unknown>, key?: string) {
+  // 9Router's top-level combo limits are the minima across seats. The
+  // nested capabilities can instead describe the largest available output.
+  const limit = record(row.limit) ? row.limit : {}
+  const provider = record(row.top_provider) ? row.top_provider : {}
+  const context = tokens(
+    key,
+    row.context_length,
+    row.context_window,
+    row.contextLength,
+    row.contextWindow,
+    caps.contextWindow,
+    caps.contextLength,
+    caps.context_length,
+    caps.context_window,
+    limit.context,
+    provider.context_length,
+  )
+  const output = tokens(
+    key,
+    row.max_completion_tokens,
+    row.max_output_tokens,
+    row.maxOutputTokens,
+    row.maxOutput,
+    caps.maxOutput,
+    caps.maxOutputTokens,
+    caps.max_completion_tokens,
+    caps.max_output_tokens,
+    limit.output,
+    provider.max_completion_tokens,
+  )
+  return { ...(context && { context }), ...(output && { output }) }
 }
 
 // Treat the gateway as untrusted. Only forward model metadata that the
@@ -194,20 +245,18 @@ function models(data: unknown, key?: string): RouterModel[] {
     const id = label(row.id)
     if (!id || found.has(id)) continue
     const owner = label(row.owned_by) || (id.includes('/') ? id.split('/')[0] : '9Router')
-    const model: RouterModel = { id, owner, combo: row.owned_by === 'combo' }
     const caps = record(row.capabilities) ? row.capabilities : {}
+    const model: RouterModel = { id, owner, combo: owner === 'combo', ...routeLimits(row, caps, key) }
     for (const field of ['tools', 'vision', 'reasoning'] as const) {
       if (typeof caps[field] === 'boolean') model[field] = caps[field]
     }
-    const context = tokens(row.context_length) ?? tokens(caps.contextWindow)
-    const output = tokens(row.max_completion_tokens) ?? tokens(caps.maxOutput)
-    if (context) model.context = context
-    if (output) model.output = output
     if (Array.isArray(row.thinking_levels)) {
-      const allowed = row.thinking_levels.filter((l): l is string => typeof l === 'string' && levels.has(l))
+      const allowed = row.thinking_levels.filter(
+        (l): l is string => typeof l === 'string' && levels.has(l) && !(key && l.includes(key)),
+      )
       if (allowed.length) model.levels = [...new Set(allowed)]
     }
-    found.set(id, model)
+    found.set(id, withModelReference(model))
   }
   return [...found.values()]
 }

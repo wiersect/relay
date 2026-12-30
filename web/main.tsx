@@ -30,10 +30,10 @@ import { Login } from './Auth'
 import { auth, useSession, refreshSession, type Session } from './session'
 import { LocaleProvider, useI18n } from './i18n'
 import '@fontsource-variable/noto-sans-thai/index.css'
-import { post, type Page, type Actions } from './api'
+import { post, type Page, type Actions, type PanelProps } from './api'
 import { subscribeBoard } from './board-stream'
 import { Dialog, AgentLine, ReloadPanel } from './components'
-import { RecoveryNotice, ProposalNotice } from './Recovery'
+import { RecoveryNotice, ProposalNotice, reviewLimits } from './Recovery'
 import { NineRouterOffer } from './NineRouter'
 import { Chat } from './Chat'
 import { Agents, TaskBoard, TaskDetail } from './Board'
@@ -80,6 +80,62 @@ function App() {
     )
   const props = { session, dark, toggle }
   return session.stage === 'ready' ? <Workspace {...props} /> : <Login {...props} />
+}
+function ApprovalNotice({
+  board,
+  actions,
+  approval: a,
+}: PanelProps & { approval: Board['approvals'][number] }) {
+  const { t, number, money } = useI18n()
+  const [busy, setBusy] = useState(false)
+  const task = board.tasks.find((task) => task.id === a.task)
+  const decide = async (allow: boolean) => {
+    if (busy || board.paused) return
+    setBusy(true)
+    if (!(await actions.run('approval', { id: a.id, allow }))) setBusy(false)
+  }
+  return (
+    <div className="approval">
+      {a.mcp ? <Plug /> : <Terminal />}
+      <div className="flex-1 min-w-0">
+        <b>
+          {a.mcp
+            ? t('Agent {agent} requests MCP tool {tool}', { agent: a.agent, tool: a.mcp })
+            : t(
+                a.verification
+                  ? 'Agent {agent} · {task} requests a verification command'
+                  : 'Agent {agent} · {task} requests a sandbox command',
+                { agent: a.agent, task: a.task },
+              )}
+        </b>
+        <pre>{a.command}</pre>
+        {task && (
+          <small>
+            {t('Attempt {attempt} · {steps} / {limit} steps · {cost} of {budget}', {
+              attempt: number(task.attempt),
+              steps: number(task.steps),
+              limit: number(board.limits.maxSteps),
+              cost: money(task.cost),
+              budget: money(board.limits.maxCost),
+            })}
+          </small>
+        )}
+        {task && task.steps >= board.limits.maxSteps && (
+          <p role="status">
+            <button className="accent underline text-left" onClick={() => reviewLimits(actions)}>
+              {t('No steps left after this request. Raise the limit in Settings to keep working.')}
+            </button>
+          </p>
+        )}
+      </div>
+      <button disabled={board.paused || busy} className="btn" onClick={() => decide(false)}>
+        {t('Reject')}
+      </button>
+      <button disabled={board.paused || busy} className="btn primary" onClick={() => decide(true)}>
+        {t('Approve')}
+      </button>
+    </div>
+  )
 }
 function Workspace({ session, dark, toggle }: { session: Session; dark: boolean; toggle: () => void }) {
   const { t, money, event, number } = useI18n()
@@ -315,36 +371,7 @@ function Workspace({ session, dark, toggle }: { session: Session; dark: boolean;
         )}
         <div className="max-h-[35vh] overflow-auto">
           {board.approvals.map((a) => (
-            <div key={a.id} className="approval">
-              {a.mcp ? <Plug /> : <Terminal />}
-              <div className="flex-1 min-w-0">
-                <b>
-                  {a.mcp
-                    ? t('Agent {agent} requests MCP tool {tool}', { agent: a.agent, tool: a.mcp })
-                    : t(
-                        a.verification
-                          ? 'Agent {agent} · {task} requests a verification command'
-                          : 'Agent {agent} · {task} requests a sandbox command',
-                        { agent: a.agent, task: a.task },
-                      )}
-                </b>
-                <pre>{a.command}</pre>
-              </div>
-              <button
-                disabled={board.paused}
-                className="btn"
-                onClick={() => actions.run('approval', { id: a.id, allow: false })}
-              >
-                {t('Reject')}
-              </button>
-              <button
-                disabled={board.paused}
-                className="btn primary"
-                onClick={() => actions.run('approval', { id: a.id, allow: true })}
-              >
-                {t('Approve')}
-              </button>
-            </div>
+            <ApprovalNotice key={a.id} {...props} approval={a} />
           ))}
           {board.proposals?.map((proposal) => (
             <ProposalNotice key={proposal.id} board={board} proposal={proposal} />

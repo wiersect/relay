@@ -122,6 +122,8 @@ Enable [Automatic repair](docs/guide.md#automatic-repair) to let a worker make o
 
 ### If a worker stops
 
+If a worker hits its step limit, you can raise **Max steps** under **Settings → Task limits** and choose **Continue draft** on eligible tasks. This keeps the files, steps and cost from that attempt.
+
 Open the task to **Retry**, **Withdraw** or **Reassign** it. For example, send `/task reassign T1 C` in mock chat to ask Atlas to hand T1 to Finn. Review the request and approve it to start a fresh attempt from verified files. **Agents** also lets you disable, enable or restart a worker. [See recovery steps, automatic retry limits and examples](docs/guide.md#recover-a-stalled-build).
 
 ## Skills and external MCP tools

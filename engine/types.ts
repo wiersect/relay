@@ -17,6 +17,8 @@ export type Agent = {
 export type Status = 'Pending' | 'Running' | 'Done' | 'Failed' | 'Blocked'
 export type Usage = { input: number; cached?: number; output: number; cost: number; estimated?: boolean }
 export type Task = {
+  /** Derived for the board only. Portable exports do not contain private jobs. */
+  canContinue?: boolean
   held?: boolean
   followUp?: boolean
   retryAt?: number
@@ -95,7 +97,7 @@ export type Board = {
   chat: Chat[]
   approvals: Approval[]
   paused: boolean
-  limits: { maxSteps: number; maxCost: number }
+  limits: { maxSteps: number; maxCost: number; modelTimeout?: number; testTimeout?: number }
   activity: Record<string, string>
   files: string[]
   providers: string[]
@@ -117,6 +119,9 @@ export type Turn = {
   key?: string
   probe?: boolean
   maxOutput?: number
+  longRequest?: boolean
+  routerOwner?: string
+  suppliedTools?: string[]
   budget: number
 }
 export interface Adapter {

@@ -4,7 +4,7 @@ import { RouterModelField } from './RouterModels'
 import { Extensions } from './Extensions'
 import { BookOpen, Puzzle } from 'lucide-react'
 import type { Session } from './session'
-import { lazy, Suspense, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Check, CircleAlert, Gauge, KeyRound, LoaderCircle, Pencil, Plug, Plus, Trash2 } from 'lucide-react'
 import type { Agent } from '../engine/types'
 import { post, type PanelProps } from './api'
@@ -12,6 +12,7 @@ import { useI18n } from './i18n'
 import { LanguagePicker } from './LanguagePicker'
 import { Avatar, Dialog, ReloadPanel } from './components'
 
+import { maxTimeout, minTimeout, timeoutDefaults } from '../engine/request-limits'
 import { apiDefaults } from '../engine/endpoints'
 import { ReasoningFields, ReasoningSummary } from './Reasoning'
 
@@ -82,7 +83,12 @@ function Limits({ board, actions }: PanelProps) {
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
-    const limits = { maxSteps: Number(form.get('maxSteps')), maxCost: Number(form.get('maxCost')) }
+    const limits = {
+      maxSteps: Number(form.get('maxSteps')),
+      maxCost: Number(form.get('maxCost')),
+      modelTimeout: Number(form.get('modelTimeout')),
+      testTimeout: Number(form.get('testTimeout')),
+    }
     setSaving(true)
     try {
       setSaved(await actions.run('control', { action: 'limits', limits }))
@@ -91,7 +97,7 @@ function Limits({ board, actions }: PanelProps) {
     }
   }
   return (
-    <section className="panel space-y-4 p-4 sm:p-6">
+    <section id="task-limits" className="panel scroll-mt-4 space-y-4 p-4 sm:p-6">
       <div>
         <h2 className="flex items-center gap-2">
           <Gauge className="accent" />
@@ -104,10 +110,7 @@ function Limits({ board, actions }: PanelProps) {
         </p>
       </div>
       <form {...validation} onSubmit={save} onChange={() => setSaved(false)} className="space-y-4">
-        <div
-          className="grid grid-cols-2 gap-3 sm:gap-5"
-          key={board.limits.maxSteps + '-' + board.limits.maxCost}
-        >
+        <div className="grid grid-cols-2 gap-3 sm:gap-5" key={JSON.stringify(board.limits)}>
           <label className="field min-w-0">
             {t('Max steps')}
             <input
@@ -134,7 +137,25 @@ function Limits({ board, actions }: PanelProps) {
               required
             />
           </label>
+          {(['modelTimeout', 'testTimeout'] as const).map((key) => (
+            <label className="field min-w-0" key={key}>
+              {t(key === 'modelTimeout' ? 'Model timeout (seconds)' : 'Test timeout (seconds)')}
+              <input
+                type="number"
+                name={key}
+                inputMode="numeric"
+                min={minTimeout}
+                max={maxTimeout}
+                required
+                step="1"
+                defaultValue={board.limits[key] ?? timeoutDefaults[key]}
+              />
+            </label>
+          ))}
         </div>
+        <small className="block">
+          {t('Applies to each HTTP model request. Changing these limits does not restart active requests.')}
+        </small>
         <div className="flex items-center justify-end gap-3">
           {saved && <Feedback success={t('Limits saved')} />}
           <button className="btn" disabled={saving}>
@@ -246,6 +267,7 @@ export function Settings({ board, actions, session }: PanelProps & { session: Se
             </div>
           ))}
         </section>
+        <Limits board={board} actions={actions} />
         <NineRouterSettings board={board} actions={actions} />
         <section className="panel flex items-center justify-between flex-wrap gap-3 p-4 sm:p-6">
           <h2 className="flex items-center gap-2">
@@ -274,7 +296,6 @@ export function Settings({ board, actions, session }: PanelProps & { session: Se
         >
           <Maintenance board={board} session={session} />
         </Suspense>
-        <Limits board={board} actions={actions} />
       </div>
       {removing && (
         <Dialog title={t('Remove agent?')} close={close}>
@@ -319,6 +340,8 @@ export function AgentEditor({
   const [pending, setPending] = useState<'test' | 'agent'>()
   const [error, setError] = useState('')
   const [tested, setTested] = useState(false)
+  const probe = useRef<AbortController | null>(null)
+  useEffect(() => () => probe.current?.abort(), [])
   const mock = provider === 'mock'
   const api = board.apiProviders.includes(provider)
   const initial = agent?.provider === provider
@@ -355,13 +378,16 @@ export function AgentEditor({
     setPending(route)
     setError('')
     setTested(false)
+    const request = route === 'test' ? new AbortController() : null
+    probe.current = request
     try {
-      await post(route, payload)
+      await post(route, payload, request?.signal)
       if (route === 'agent') close()
-      else setTested(true)
+      else if (!request?.signal.aborted) setTested(true)
     } catch (e) {
-      setError((e as Error).message)
+      setError(request?.signal.aborted ? 'Test canceled' : (e as Error).message)
     } finally {
+      probe.current = null
       setPending(undefined)
     }
   }
@@ -544,6 +570,20 @@ export function AgentEditor({
             </div>
           )}
         </fieldset>
+        {pending === 'test' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            {api && (
+              <span className="muted" role="status">
+                {t('Testing for up to {seconds} seconds…', {
+                  seconds: board.limits.testTimeout ?? timeoutDefaults.testTimeout,
+                })}
+              </span>
+            )}
+            <button type="button" className="btn" onClick={() => probe.current?.abort()}>
+              {t('Cancel test')}
+            </button>
+          </div>
+        )}
         <Feedback error={error} success={tested && !blocked ? t('Connection successful') : ''} />
         {active && (
           <p className="muted text-sm">

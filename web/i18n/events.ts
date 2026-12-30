@@ -1,5 +1,6 @@
 import { nineRouterErrors } from './nineRouter.ts'
 import { recoveryLabels } from './recovery.ts'
+import { reliability } from './reliability.ts'
 import { extensionEvents } from './extensionEvents.ts'
 import { reasoning } from './reasoning.ts'
 import { media } from '../../i18n/media.ts'
@@ -8,6 +9,7 @@ export const events = {
   ...nineRouterErrors,
   ...extensionEvents,
   ...recoveryLabels,
+  ...reliability,
   'Interrupted during a shell command. Inspect and retry.': [
     'Proses terhenti saat menjalankan perintah. Periksa lalu coba lagi.',
     'การทำงานหยุดระหว่างเรียกใช้คำสั่ง โปรดตรวจสอบแล้วลองอีกครั้ง',

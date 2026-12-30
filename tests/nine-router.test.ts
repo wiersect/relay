@@ -378,3 +378,51 @@ test('changing 9Router preserves prior agreement on failed, held and disabled wo
   assert.equal(state.jobs.T2.agreed, false)
   assert.equal(state.jobs.T4.agreed, true)
 })
+
+test('9Router NVIDIA probes and agent requests preserve the public model ID and correct only short Nemotron routes on the wire', async (t) => {
+  const remote = await gateway(t)
+  const { user, connect, board } = await workspace(t)
+  await connect(remote.baseUrl, key)
+  const short = 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+  const native = 'nvidia/' + short
+  const qwen = 'nvidia/qwen/qwen4-35b-a3b'
+  const combo = 'nemotron-team'
+  const openrouter = 'openrouter/nvidia/nemotron-3.5-lightning:free'
+  for (const model of [short, native, qwen, combo, openrouter])
+    await safe(user.post('/api/test', { ...worker, model }))
+  await safe(user.post('/api/agent', { ...coordinator, model: short }))
+  await safe(user.post('/api/chat', { text: 'Ready?' }))
+  let state = await board()
+  for (let i = 0; i < 200 && state.replying; i++) {
+    await delay(10)
+    state = await board()
+  }
+  assert.equal(state.agents[0].model, short)
+  assert.equal(state.chat.at(-1)?.text, 'Ready to build.')
+  assert.deepEqual(
+    remote.calls.slice(1).map((c) => JSON.parse(c.body).model),
+    [native, native, qwen, combo, openrouter, native],
+  )
+  const report: Report = await safe(user.request('/api/analytics?period=all'))
+  assert.equal(report.recent[0].model, short)
+})
+
+test('canceling a connection test immediately frees its reservation without replaying the request', async (t) => {
+  const remote = await gateway(t)
+  const { engine, user, connect } = await workspace(t)
+  await connect(remote.baseUrl, key)
+  const pending = remote.holdNext()
+  const canceled = new AbortController()
+  try {
+    const probe = engine.probe(worker, canceled.signal)
+    await pending.received
+    canceled.abort()
+    await assert.rejects(probe, /Test canceled/)
+  } finally {
+    pending.release()
+  }
+  const report: Report = await safe(user.request('/api/analytics?period=all'))
+  assert.equal(report.recent[0].status, 'canceled')
+  await safe(user.post('/api/test', worker))
+  assert.equal(remote.calls.length, 3)
+})
