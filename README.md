@@ -6,7 +6,7 @@
 Give the team a brief, follow the work live, and try the app before you download it.</p>
 
 <p align="center">
-  <a href="#install-globally-with-npm">npm</a> ·
+  <a href="https://www.npmjs.com/package/@wiersect/relay">npm</a> ·
   <a href="https://github.com/wiersect/relay/releases/latest">Latest release</a> ·
   <a href="https://github.com/wiersect/relay/actions">GitHub Actions</a> ·
   <a href="#quick-start">Quick start</a> ·
@@ -28,7 +28,7 @@ Use **Node.js 24** (minimum **22.18**). Start in a trusted, private workspace di
 
 ### Install globally with npm
 
-Use these commands once `@wiersect/relay` is available on the public npm registry. If npm returns `E404`, [run from source](#run-from-source) or [build the npm package locally](UPGRADING.md#building-the-npm-package).
+Install [@wiersect/relay](https://www.npmjs.com/package/@wiersect/relay) and start the web interface.
 
 ```sh
 npm install -g @wiersect/relay
