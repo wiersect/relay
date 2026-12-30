@@ -6,7 +6,7 @@ Open **Settings → Software updates** to check releases. The adjacent **Databas
 
 ## Release baseline
 
-Relay v0.1.0 uses database schema 1 and configuration format 1. This is the first public release. Workspaces marked with a higher application version by an experimental build cannot be opened directly. Keep that workspace intact and use a separate data directory for this release. Never edit the database version by hand.
+Relay v0.1.1 uses the same database schema and configuration format as v0.1.0 (both version 1). On first startup, Relay takes a local recovery snapshot before recording the new application version. Existing agents keep their providers. You can opt in to [9Router](docs/guide.md#9router) from Settings. Workspaces marked with a higher application version by an experimental build cannot be opened directly. Keep that workspace intact and use a separate data directory for this release. Never edit the database version by hand.
 
 Before updating, finish or stop work and create a recovery snapshot. The [worker recovery controls](docs/guide.md#recover-a-stalled-build) and [team messages](docs/guide.md#team-messages) are included. Automatic repair is a local opt-in. It starts off on a new installation and after a portable import.
 
@@ -18,7 +18,7 @@ The in-app GitHub installer is for source installations. npm installations can c
 
 ### Building the npm package
 
-From a checkout that contains the `packaging` directory, run `npm ci`, `npm run pack:npm` and `npm run test:npm`. Install the resulting tarball with `npm install -g ./wiersect-relay-0.1.0.tgz` and run `relay` from your workspace.
+From a checkout that contains the `packaging` directory, run `npm ci`, `npm run pack:npm` and `npm run test:npm`. Install the resulting tarball with `npm install -g ./wiersect-relay-0.1.1.tgz` and run `relay` from your workspace.
 
 The packaging script compiles the server, copies the built browser assets and creates a scoped `@wiersect/relay` tarball. The smoke test installs it in a clean temporary workspace and runs a complete mock build. Only the tarball is intended for npm publication. The checkout manifest stays private to prevent accidental publication under its internal name.
 

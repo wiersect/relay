@@ -4,7 +4,7 @@ Build apps with a team of agents in a local web workspace. The Coordinator plans
 
 [User guide](https://github.com/wiersect/relay/blob/main/docs/guide.md) · [CLI agents](https://github.com/wiersect/relay/blob/main/CLI.md) · [Source](https://github.com/wiersect/relay)
 
-![Relay chat](https://raw.githubusercontent.com/wiersect/relay/v0.1.0/docs/chat.png)
+![Relay chat](https://raw.githubusercontent.com/wiersect/relay/v0.1.1/docs/chat.png)
 
 ## Start in a trusted directory
 
