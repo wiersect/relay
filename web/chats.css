@@ -1,0 +1,158 @@
+.chat-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin: 2px 0 8px;
+}
+.chat-actions .btn {
+  gap: 5px;
+  line-height: 1.25;
+  padding: 8px 3px;
+  min-height: 40px;
+}
+.chat-actions svg.lucide,
+.chat-history svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+:lang(fr) .chat-actions svg.lucide,
+:lang(ms) .chat-actions svg.lucide,
+:lang(id) .chat-actions svg.lucide {
+  display: none;
+}
+.chat-actions + nav .nav {
+  min-height: 38px;
+  margin: 2px 0;
+}
+.chat-history .team-title {
+  min-height: 35px;
+  margin: 9px 0 4px;
+  padding-top: 8px;
+}
+.chat-history + .team-title {
+  margin-top: 9px;
+  padding-top: 8px;
+}
+.chat-history ~ .agent {
+  padding-block: 5px;
+}
+.chat-row,
+.chat-rename,
+.chat-switch,
+.chat-more {
+  display: flex;
+  align-items: center;
+}
+.chat-row,
+.chat-rename,
+.chat-more {
+  padding-right: 4px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  margin: 2px 0;
+}
+.chat-switch,
+.chat-more {
+  min-height: 38px;
+  min-width: 0;
+  flex: 1;
+  gap: 9px;
+  text-align: left;
+  padding: 6px 0 6px 12px;
+  border-radius: 9px;
+  line-height: 1.35;
+}
+.chat-row .icon svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.chat-row .icon {
+  width: 28px;
+}
+.chat-switch svg,
+.chat-more {
+  color: var(--muted);
+}
+.chat-row:hover,
+.chat-more:hover {
+  background: var(--hover);
+}
+.chat-row.selected {
+  font-weight: 580;
+  background: var(--soft);
+}
+.chat-row.selected .chat-switch,
+.chat-row.selected .chat-switch svg,
+.chat-row .chat-switch .running,
+.chat-rename button[type='submit'] {
+  color: var(--blue);
+}
+.chat-row .chat-switch .failed {
+  color: var(--bad);
+}
+.chat-row .chat-switch .review {
+  color: #965600;
+}
+.dark .chat-row .chat-switch .review {
+  color: #ffbf57;
+}
+.chat-switch small {
+  margin-top: 2px;
+  font-size: 11.5px;
+}
+.chat-more {
+  width: 100%;
+  font-size: 12.5px;
+  font-weight: 540;
+}
+.chat-search,
+.chat-rename input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 6px 9px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.chat-search {
+  margin: 2px 0 8px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-row:not(.selected, :hover, :focus-within) .icon {
+    opacity: 0;
+  }
+}
+@media (max-width: 850px) {
+  .chat-actions + nav .nav,
+  .chat-switch,
+  .chat-more {
+    min-height: 44px;
+  }
+  .chat-row .icon,
+  .chat-rename .icon {
+    height: 40px;
+    width: 36px;
+  }
+  .chat-search,
+  .chat-rename input {
+    font-size: 16px;
+  }
+}
+@media (max-height: 850px) {
+  aside .brand {
+    height: 70px;
+  }
+  aside .usage {
+    margin-block: 9px;
+    padding-block: 9px;
+  }
+}
+@media (max-width: 730px) {
+  .mainbar b.truncate[title] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+}

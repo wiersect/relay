@@ -54,6 +54,16 @@ A fresh workspace uses three offline agents by default. You can try them without
 
 Click or tap the robot on the welcome screen to pause or resume its animation. Relay remembers the choice in your browser and respects your device’s reduced-motion preference.
 
+## Chats and direct assignments
+
+Your existing conversation and files open in the first chat. **New chat** starts a separate project using the same team. Use the pencil to rename any chat. After four chats, use **Show all chats** or **Search chats**. Each chat has its own URL. You can bookmark one, open it in a second tab, or navigate with Back and Forward.
+
+- Work continues when you switch chats. The sidebar flags running agents, pending decisions, pauses, and failures. Open the matching chat to review a command. Each chat has its own task numbers, project files, attachments, graph, messages, logs, approvals, worker availability, and pause and stop controls.
+- A chat keeps its unsent text and staged attachments in the signed-in tab while switching. Reloading or signing out clears unsent drafts. Submitted messages and task checkpoints persist on disk.
+- Provider settings, agents, limits, automatic repair, skills, MCP connections, sign-in, and request analytics are shared. The sidebar token and cost figures reflect the selected chat. The same worker can make concurrent provider calls across chats. Each assignment uses its own budget.
+- Choose **New task** to assign work to a worker directly. Set a title and owner. Optionally add a brief, an API contract and any earlier tasks in that chat as prerequisites. The task waits for all prerequisites to pass verification before implementation. Relay records the assignment in chat without asking the Coordinator to plan it. A mock worker creates a separate report file for a direct assignment.
+- **Project → Download** exports the selected project's verified files. Database backups cover every chat. Finish or stop active work in all chats before a database transfer. A portable import replaces the full workspace.
+
 ## Language
 
 Use the globe in the top bar or the selector in **Settings** to choose English, Bahasa Indonesia, ไทย (Thai), 简体中文 (Simplified Chinese), Français (French), or Bahasa Melayu (Malay). On first use Relay follows the first supported browser language and falls back to English. Your selection is saved in this browser. Times and numbers follow the selected locale. Costs stay in USD.
@@ -152,9 +162,9 @@ The menus list choices for the provider. Individual models and CLI versions can 
 
 ## How builds run
 
-- Each user message starts a Coordinator job in its own queue. Worker approvals, blocked tasks, and paused dispatch do not hold up that queue. A plan is checked for valid owners, dependency references, and cycles before insertion.
+- Normal messages queue for the Coordinator in the selected chat. Independent chats can receive replies at the same time. Worker approvals, blocked tasks, and paused dispatch do not hold up that queue. A plan is checked for valid owners, dependency references, and cycles before insertion.
 - Each assignment reviews the same API contract in a tool-free turn. All assignments must agree before implementation. A disagreement fails that assignment and holds its peers. Inspect the reason and retry, or ask the Coordinator for a new plan with a revised contract. A retry uses the original contract.
-- Ready tasks with different owners run concurrently. Each owner runs one implementation at a time. Workers get isolated snapshots under `.relay/workspaces/<agent>/<task>`. A task cannot publish over another worker’s concurrent edits to the same path. Retry a conflict to rebuild from the newest project.
+- Ready tasks with different owners run concurrently. Each owner runs one implementation at a time per chat. The first chat uses `.relay/workspaces/<agent>/<task>`. Additional chats use `.relay/workspaces/chats/<chat>/<agent>/<task>`. A task cannot publish over another worker’s concurrent edits to the same path. Retry a conflict to rebuild from the newest project.
 - Agents send messages, read inboxes, post notes and ask for a direct reply with `ask_help`. Advice runs as one tool-free consultation. The helper records its usage and the requester pays from its task budget.
 - `finish` triggers independent checks. Acorn parses JavaScript and the output of in-memory TypeScript and JSX transpilation. This checks syntax without executing project code. It does not perform a full type check. JSON is parsed. HTML includes inline script and style checks. CSS, SVG, Markdown and text have structural tests. Every changed file without a built-in check requires an approved build or test on the submitted snapshot, even when other files pass. Empty submissions and failed checks cannot publish. Verification does not guarantee runtime correctness. Ask for behavioral tests when needed.
 - For additional checks, a worker can request `run_tests`. Only approve a command that actually builds or tests the submitted code. A successful exit applies to that snapshot. Later edits invalidate it. A routine `shell` command never supplies test evidence. Unsupported source languages such as Python require an approved build or test. Even reviewer tasks need a verifiable change, such as a report.
@@ -187,7 +197,7 @@ The mock example is scripted. A connected provider chooses when to message or as
 | Task handoff | When a dependent worker starts, Relay sends the verified prerequisite’s completion note and up to 12 changed filenames. A worker taking over a task gets the relevant handoffs. No model call is needed for delivery. |
 | Task failed | Relay records a failure notice for Atlas. The Coordinator can explain the blocker in chat. You can also use the [recovery controls](#recover-a-stalled-build) directly. |
 
-Team messages are saved in the local workspace and included in encrypted transfers. Messages associated with other builds stay out of a worker’s automatic inbox. The Coordinator receives up to 12 recent team messages, truncated to 600 characters each, plus its own inbox. If you use different providers, information shared between agents can reach each recipient’s provider. Keep secrets out of messages and project files.
+Team messages are saved in the local workspace and included in encrypted transfers. Workers receive messages for their own build and verified handoffs from explicit dependencies in the same chat. The Coordinator receives up to 12 recent team messages, truncated to 600 characters each, plus its own inbox. If you use different providers, information shared between agents can reach each recipient’s provider. Keep secrets out of messages and project files.
 
 ### Automatic repair
 
@@ -332,7 +342,7 @@ See [Update, publish, transfer and recover Relay](../UPGRADING.md) for exact ste
 
 ## Storage and configuration
 
-The [Node SQLite driver](https://nodejs.org/api/sqlite.html) stores a single-workspace checkpoint, including the project, previous file versions, jobs, messages, usage, approvals and queued calls. Run one server per data directory. A restart restores pending work, retries interrupted model turns within the remaining budget, and presents pending approvals again. An interrupted approved command fails for manual retry. A remote request may have already been billed. The live log keeps the most recent 1,000 entries and each task keeps up to 100 progress notes. Diffs compare each file with its preceding committed version.
+The [Node SQLite driver](https://nodejs.org/api/sqlite.html) stores a workspace checkpoint for all chats, including the project, previous file versions, jobs, messages, usage, approvals and queued calls. Run one server per data directory. A restart restores pending work, retries interrupted model turns within the remaining budget, and presents pending approvals again. An interrupted approved command fails for manual retry. A remote request may have already been billed. The live log keeps the most recent 1,000 entries and each task keeps up to 100 progress notes. Diffs compare each file with its preceding committed version.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |

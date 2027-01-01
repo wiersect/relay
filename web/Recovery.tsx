@@ -38,7 +38,7 @@ const effects = {
     'The new agent starts from verified files. Unpublished changes and pending approvals are discarded.',
   add: 'This task uses the same API contract and waits for {id} to pass verification.',
 }
-function useRequest() {
+function useRequest(thread?: string) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const { event } = useI18n()
@@ -47,7 +47,7 @@ function useRequest() {
     setBusy(true)
     setError('')
     try {
-      await post(path, data)
+      await post(path, data, undefined, thread)
       return true
     } catch (e) {
       setError((e as Error).message)
@@ -127,7 +127,7 @@ export function WorkerControls({
   const { t } = useI18n()
   const [action, setAction] = useState<'disable' | 'enable' | 'restart'>()
   const assigned = board.tasks.filter((item) => item.owner === agent.id && item.status !== 'Done')
-  const { run, busy, error } = useRequest()
+  const { run, busy, error } = useRequest(board.threadId)
   const next = agent.disabled ? 'enable' : 'disable'
   const operation = action && { action, id: agent.id }
   return (
@@ -216,7 +216,7 @@ export function TaskRecovery({
   close,
 }: PanelProps & { task: Task; close: () => void }) {
   const { t, event, locale } = useI18n()
-  const { run, busy, error } = useRequest()
+  const { run, busy, error } = useRequest(board.threadId)
   const [mode, setMode] = useState<'reassign' | 'add' | 'withdraw' | 'stop'>()
   const owner = board.agents.find((a) => a.id === task.owner)
   const eligible = board.agents.filter((a) => a.id !== 'A' && !a.disabled)
@@ -425,7 +425,7 @@ export function TaskRecovery({
 
 export function ProposalNotice({ board, proposal }: { board: Board; proposal: Proposal }) {
   const { t } = useI18n()
-  const { run, busy, error } = useRequest()
+  const { run, busy, error } = useRequest(board.threadId)
   const [open, setOpen] = useState(false)
   const { operation } = proposal
   const target = workerAction(operation) ? agentName(board, operation.id) : operation.id

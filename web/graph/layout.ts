@@ -66,7 +66,17 @@ export function buildGraph(board: Input, filter = '', { t: tr, role, event }: Te
       edge('A', m.id, 'assigns')
     })
   }
+  const verifiedColumns = new Map<string, number>()
   for (const [batch, tasks] of groups) {
+    // A manually assigned task can reference earlier plans in this chat.
+    // Keep each plan in its own band. Only draw links to visible checks.
+    const message = board.chat.find((c) => c.id === batch)
+    let shift = 0
+    for (const task of tasks)
+      for (const id of task.dependencies) {
+        const parent = verifiedColumns.get(id)
+        if (parent !== undefined) shift = Math.max(shift, parent - 2)
+      }
     // In a dependency DAG, each layer is one step beyond its deepest parent.
     const lookup = new Map(tasks.map((t) => [t.id, t]))
     const ranks = new Map<string, number>()
@@ -74,7 +84,10 @@ export function buildGraph(board: Input, filter = '', { t: tr, role, event }: Te
       if (!ranks.has(t.id)) {
         ranks.set(
           t.id,
-          t.dependencies.reduce((v, d) => Math.max(v, 1 + rank(lookup.get(d)!)), 0),
+          t.dependencies.reduce((v, d) => {
+            const parent = lookup.get(d)
+            return parent ? Math.max(v, 1 + rank(parent)) : v
+          }, 0),
         )
       }
       return ranks.get(t.id)!
@@ -91,7 +104,7 @@ export function buildGraph(board: Input, filter = '', { t: tr, role, event }: Te
       'Goal',
       0,
       center,
-      board.chat.find((c) => c.id === batch)?.text || tr('Build request'),
+      message?.text || tr('Build request'),
       tr(tasks.length === 1 ? '{count} task' : '{count} tasks', { count: tasks.length }),
       tasks[0].id,
     )
@@ -101,13 +114,15 @@ export function buildGraph(board: Input, filter = '', { t: tr, role, event }: Te
       1,
       center,
       tasks[0].contract,
-      tr('Proposed by {name}', { name: agent('A')?.name ?? 'A' }),
+      message?.direct
+        ? tr('Assigned agent') + ' · ' + (agent(tasks[0].owner)?.name ?? tasks[0].owner)
+        : tr('Proposed by {name}', { name: agent('A')?.name ?? 'A' }),
       tasks[0].id,
     )
     edge(batch, contract, 'plans')
     for (const [i, group] of stages.entries()) {
       let y = (rows - heights[i]) / 2
-      const col = 3 + i * 2
+      const col = 3 + shift + i * 2
       for (const t of group) {
         const row = y + (span(t) - 1) / 2
         const who = agent(t.owner)
@@ -135,7 +150,9 @@ export function buildGraph(board: Input, filter = '', { t: tr, role, event }: Te
           t.id + ' · ' + (who?.name ?? t.owner) + ' · ' + tr(t.status),
           t.id,
         )
-        for (const dep of t.dependencies) edge('verify:' + dep, t.id, 'depends on')
+        for (const dep of t.dependencies)
+          if (lookup.has(dep) || verifiedColumns.has(dep)) edge('verify:' + dep, t.id, 'depends on')
+        verifiedColumns.set(t.id, col + 1)
         const checked = 'verify:' + t.id
         put(
           checked,

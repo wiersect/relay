@@ -424,11 +424,19 @@ export function mockTurn(turn: Turn): ResponseTurn {
     }
   }
   const history: string[] = input.history
-  if (t.followUp) {
+  const batch = s.tasks.filter((o) => o.batch === t.batch && !o.followUp)
+  // A standalone assignment has no scripted app plan. Give it a distinct
+  // report so a new task can never overwrite a previous demo's index.html.
+  if (t.followUp || batch.length === 1) {
+    const label = tr(t.followUp ? 'Follow-up report' : 'Task')
     const path = reportPath(input.localFiles, t)
     const report = [
-      '# ' + tr('Follow-up report') + ' · ' + t.id,
-      escape(input.details ?? t.title)
+      '# ' + label + ' · ' + t.id,
+      escape(
+        !t.followUp && input.details && input.details !== t.title
+          ? t.title + '\n' + input.details
+          : (input.details ?? t.title),
+      )
         .split('\n')
         .map((line: string) => '    ' + line)
         .join('\n'),
@@ -437,14 +445,10 @@ export function mockTurn(turn: Turn): ResponseTurn {
       tr('Project files') + '\n\n' + input.localFiles.map((file: string) => '- ' + escape(file)).join('\n'),
     ].join('\n\n')
     return {
-      calls: [
-        write(path, report + '\n'),
-        call('finish', { summary: tr('Follow-up report') + ' · ' + path }),
-      ],
+      calls: [write(path, report + '\n'), call('finish', { summary: label + ' · ' + path })],
     }
   }
-  const batch = s.tasks.filter((o) => o.batch === t.batch && !o.followUp),
-    index = batch.indexOf(t)
+  const index = batch.indexOf(t)
   if (!history.some((p) => p.startsWith('notes →'))) {
     const calls = [call('notes', { text: tr('Preparing {title}', { title: t.title }) })]
     const peer = s.team.find((agent) => agent.id === batch[1 - index]?.owner)

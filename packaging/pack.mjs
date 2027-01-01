@@ -15,7 +15,7 @@ if (source.version !== lock.version || source.version !== lock.packages[''].vers
 const runtime = ['@fontsource-variable/noto-sans-thai', 'acorn', 'diff', 'fflate', 'otpauth', 'typescript']
 const bundled = [
   '@fontsource-variable/inter', '@fontsource-variable/manrope', '@fontsource-variable/noto-sans-thai',
-  'lucide-react', 'react', 'react-dom', 'scheduler', 'qrcode.react', 'tailwindcss',
+  'lucide-react', 'marked', 'react', 'react-dom', 'scheduler', 'qrcode.react', 'tailwindcss',
 ]
 const url = 'https://github.com/wiersect/relay'
 const manifest = {

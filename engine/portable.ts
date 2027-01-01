@@ -1,6 +1,8 @@
 // The portable format contains data rows, never SQL, database pages or host credentials.
 // New formats must explicitly migrate these fields before entering the current validator.
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID, scrypt } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
+import { chatTitle } from './chats.ts'
 import { clearRouterOnImport } from './router-connection.ts'
 import { locales } from '../i18n/core.ts'
 import type { Entry } from './analytics.ts'
@@ -50,24 +52,32 @@ function derive(password: string, salt: Buffer) {
 }
 
 export function checkIdle(engine: Engine) {
-  if (
-    engine.live.size ||
-    engine.pendingChats().length ||
-    engine.s.approvals.length ||
-    engine.s.tasks.some((t) => t.status !== 'Done' && t.status !== 'Failed')
-  )
-    throw Error('Finish or stop all work before managing backups.')
+  for (const chat of engine.allChats()) {
+    if (
+      chat.live.size ||
+      chat.pendingChats().length ||
+      chat.s.approvals.length ||
+      chat.s.tasks.some((t) => t.status !== 'Done' && t.status !== 'Failed')
+    )
+      throw Error('Finish or stop all work before managing backups.')
+  }
 }
 
 export function summary(data: Portable) {
   const { state } = data
-  return {
+  const result = {
     createdAt: data.createdAt,
     agents: state.agents.length,
     tasks: state.tasks.length,
     files: Object.keys(state.project).length,
     messages: state.chat.length,
   }
+  for (const chat of state.threads ?? []) {
+    result.tasks += chat.state.tasks.length
+    result.files += Object.keys(chat.state.project).length
+    result.messages += chat.state.chat.length
+  }
+  return result
 }
 
 function check(yes: unknown): asserts yes {
@@ -112,19 +122,24 @@ function extensionName(name: string) {
   check(/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name))
 }
 
-function validateMessages(data: Portable, store?: Store) {
-  const { state, attachments } = data
-  record(attachments)
+// Attachment bytes live in a single table. A file can belong to exactly
+// one message across the entire export. Replies must stay in their own chat.
+type References = {
+  attachments: Portable['attachments']
+  files: Set<string>
+  messages: Set<string>
+  tasks: Set<string>
+}
+function validateMessages(state: State, refs: References, store?: Store) {
+  const { attachments, files, messages } = refs
   check(Array.isArray(state.chat))
-  const chats = new Set<string>(),
-    users = new Set<string>(),
-    answered = new Set<string>(),
-    files = new Set<string>()
+  const users = new Set<string>(),
+    answered = new Set<string>()
   for (const m of state.chat) {
     fields(m, 'id from text at replyTo locale attachments direct skill')
     uuid(m.id)
-    check(!chats.has(m.id))
-    chats.add(m.id)
+    check(!messages.has(m.id))
+    messages.add(m.id)
     time(m.at)
     text(m.text, 24000)
     if (m.locale !== undefined) check(locales.includes(m.locale))
@@ -160,7 +175,7 @@ function validateMessages(data: Portable, store?: Store) {
       })
     }
   }
-  check(users.size === answered.size && files.size === Object.keys(attachments).length)
+  check(users.size === answered.size)
   return users
 }
 
@@ -201,7 +216,10 @@ function validateTasks(s: State, users: Set<string>, agents: Set<string>) {
     const t = tasks.get(id)!
     visiting.add(id)
     for (const d of t.dependencies) {
-      check(tasks.get(d)?.batch === t.batch)
+      // A manual assignment can depend on earlier tasks from different
+      // plans in this chat. A single plan may use forward references too.
+      const dependency = tasks.get(d)
+      check(dependency && (dependency.batch === t.batch || Number(d.slice(1)) < Number(id.slice(1))))
       visit(d)
     }
     visiting.delete(id)
@@ -301,60 +319,96 @@ function validateExtensions(data: Portable, agents: Set<string>) {
   }
 }
 
+function validateChat(s: State, refs: References, store?: Store, root?: State) {
+  const names =
+    'agents usage logs tasks chat messages approvals paused limits revision project previous jobs serial chatTitle'
+  fields(s, root ? names : names + ' threads')
+  if (s.chatTitle !== undefined) check(s.chatTitle === chatTitle(s.chatTitle))
+  record(s.jobs)
+  check(!Object.keys(s.jobs).length && Array.isArray(s.approvals) && !s.approvals.length)
+  check(typeof s.paused === 'boolean')
+  fields(s.limits, 'maxSteps maxCost modelTimeout testTimeout')
+  limits(s.limits)
+  integer(s.serial)
+  integer(s.revision)
+  check(s.serial < Number.MAX_SAFE_INTEGER)
+  check(Array.isArray(s.agents) && s.agents[0].id === 'A')
+  const agents = new Set<string>()
+  s.agents = s.agents.map((a) => {
+    fields(a, 'id name role provider model reasoning baseUrl inputRate outputRate hasKey disabled')
+    agentId(a.id)
+    const n = [...a.id].reduce((v, c) => v * 26 + c.charCodeAt(0) - 64, 0)
+    check(n <= s.serial && !agents.has(a.id) && a.hasKey === false)
+    if (a.provider === '9router') check(a.baseUrl === '')
+    agents.add(a.id)
+    if (a.disabled !== undefined) check(a.disabled === true && a.id !== 'A')
+    return { ...agent(a.id, a, [a.provider]), ...(a.disabled && { disabled: true }) }
+  })
+  if (root) {
+    // Workers may be disabled independently. Provider choices, credentials
+    // and limits belong to the shared workspace.
+    check(s.serial === root.serial && isDeepStrictEqual(s.limits, root.limits))
+    check(s.agents.length === root.agents.length)
+    for (const [i, a] of s.agents.entries())
+      check(isDeepStrictEqual({ ...a, disabled: false }, { ...root.agents[i], disabled: false }))
+  }
+  validateFiles(s.project)
+  record(s.previous)
+  // Previous versions are historical and may contain mutually conflicting paths.
+  for (const [name, content] of Object.entries(s.previous)) validateFiles({ [name]: content })
+  const users = validateMessages(s, refs, store)
+  const tasks = validateTasks(s, users, agents)
+  record(s.usage)
+  for (const [id, u] of Object.entries(s.usage)) {
+    agentId(id)
+    fields(u, 'input cached output cost estimated')
+    integer(u.input)
+    integer(u.output)
+    amount(u.cost)
+    if (u.cached !== undefined) integer(u.cached)
+    if (u.estimated !== undefined) check(typeof u.estimated === 'boolean')
+  }
+  check(Array.isArray(s.logs) && s.logs.length <= 1000)
+  for (const log of s.logs) {
+    fields(log, 'at agent text task')
+    time(log.at)
+    agentId(log.agent)
+    text(log.text, 2000)
+    if (log.task !== undefined) check(tasks.has(log.task) || users.has(log.task))
+  }
+  validateMail(s.messages, tasks)
+  // The usage ledger is shared and can contain the same task ID for many chats.
+  for (const id of tasks.keys()) refs.tasks.add(id)
+  return agents
+}
+
 function validate(data: Portable, store?: Store) {
   try {
     fields(data, 'schema createdAt state attachments requests skills servers')
     check(data.schema === 1)
     time(data.createdAt)
     const s = data.state
-    fields(
-      s,
-      'agents usage logs tasks chat messages approvals paused limits revision project previous jobs serial',
-    )
-    record(s.jobs)
-    check(!Object.keys(s.jobs).length && Array.isArray(s.approvals) && !s.approvals.length)
-    check(typeof s.paused === 'boolean')
-    fields(s.limits, 'maxSteps maxCost modelTimeout testTimeout')
-    limits(s.limits)
-    integer(s.serial)
-    integer(s.revision)
-    check(s.serial < Number.MAX_SAFE_INTEGER)
-    check(Array.isArray(s.agents) && s.agents[0].id === 'A')
-    const agents = new Set<string>()
-    s.agents = s.agents.map((a) => {
-      fields(a, 'id name role provider model reasoning baseUrl inputRate outputRate hasKey disabled')
-      agentId(a.id)
-      const n = [...a.id].reduce((v, c) => v * 26 + c.charCodeAt(0) - 64, 0)
-      check(n <= s.serial && !agents.has(a.id) && a.hasKey === false)
-      agents.add(a.id)
-      if (a.disabled !== undefined) check(a.disabled === true && a.id !== 'A')
-      return { ...agent(a.id, a, [a.provider]), ...(a.disabled && { disabled: true }) }
-    })
-    validateFiles(s.project)
-    record(s.previous)
-    // Previous versions are historical and may contain mutually conflicting paths.
-    for (const [name, content] of Object.entries(s.previous)) validateFiles({ [name]: content })
-    const users = validateMessages(data, store)
-    const tasks = validateTasks(s, users, agents)
-    record(s.usage)
-    for (const [id, u] of Object.entries(s.usage)) {
-      agentId(id)
-      fields(u, 'input cached output cost estimated')
-      integer(u.input)
-      integer(u.output)
-      amount(u.cost)
-      if (u.cached !== undefined) integer(u.cached)
-      if (u.estimated !== undefined) check(typeof u.estimated === 'boolean')
+    record(data.attachments)
+    const refs: References = {
+      attachments: data.attachments,
+      files: new Set(),
+      messages: new Set(),
+      tasks: new Set(),
     }
-    check(Array.isArray(s.logs) && s.logs.length <= 1000)
-    for (const log of s.logs) {
-      fields(log, 'at agent text task')
-      time(log.at)
-      agentId(log.agent)
-      text(log.text, 2000)
-      if (log.task !== undefined) check(tasks.has(log.task) || users.has(log.task))
+    const agents = validateChat(s, refs, store)
+    if (s.threads !== undefined) {
+      check(Array.isArray(s.threads))
+      const ids = new Set<string>()
+      for (const thread of s.threads) {
+        fields(thread, 'id created state')
+        uuid(thread.id)
+        check(!ids.has(thread.id))
+        ids.add(thread.id)
+        time(thread.created)
+        validateChat(thread.state, refs, store, s)
+      }
     }
-    validateMail(s.messages, tasks)
+    check(refs.files.size === Object.keys(data.attachments).length)
     check(Array.isArray(data.requests))
     let last = 0
     for (const r of data.requests) {
@@ -377,12 +431,38 @@ function validate(data: Portable, store?: Store) {
       check(['ok', 'error', 'canceled'].includes(r.status) && [0, 1].includes(r.estimated))
       check(
         ['chat', 'contract', 'task', 'help', 'test'].includes(r.kind) &&
-          (r.task === null || tasks.has(r.task)),
+          (r.task === null || refs.tasks.has(r.task)),
       )
     }
     validateExtensions(data, agents)
   } catch {
     throw Error(invalid)
+  }
+}
+
+// Project only transferable fields. Each chat drops pending jobs, proposals,
+// approvals and credentials. Automatic repair requires a fresh local opt-in.
+function portableChat(s: State): State {
+  return {
+    chatTitle: s.chatTitle,
+    agents: s.agents.map((a) => ({
+      ...a,
+      ...(a.provider === '9router' && { baseUrl: '' }),
+      hasKey: false,
+    })),
+    usage: s.usage,
+    logs: s.logs,
+    tasks: s.tasks,
+    chat: s.chat,
+    messages: s.messages,
+    approvals: [],
+    paused: s.paused,
+    limits: s.limits,
+    revision: s.revision,
+    project: s.project,
+    previous: s.previous,
+    jobs: {},
+    serial: s.serial,
   }
 }
 
@@ -395,31 +475,15 @@ function collect(engine: Engine): Buffer {
   // SQLite is exclusively owned by this process. Collect all rows synchronously
   // after password derivation, so no other request can change the data in between.
   const { skills, servers } = engine.extensions.library()
-  const s = engine.s
+  const s = engine.store.state
   const data: Portable = {
     schema: 1,
     createdAt: Date.now(),
-    // Automatic repair can incur provider charges. It requires a local opt-in
-    // and must never transfer with a team's message history.
     state: {
-      agents: s.agents.map((a) => ({
-        ...a,
-        ...(a.provider === '9router' && { baseUrl: '' }),
-        hasKey: false,
-      })),
-      usage: s.usage,
-      logs: s.logs,
-      tasks: s.tasks,
-      chat: s.chat,
-      messages: s.messages,
-      approvals: [],
-      paused: s.paused,
-      limits: s.limits,
-      revision: s.revision,
-      project: s.project,
-      previous: s.previous,
-      jobs: {},
-      serial: s.serial,
+      ...portableChat(s),
+      ...(s.threads?.length && {
+        threads: s.threads.map(({ id, created, state }) => ({ id, created, state: portableChat(state) })),
+      }),
     },
     requests: [],
     attachments: Object.create(null),
@@ -522,7 +586,7 @@ export function applyDatabase(engine: Engine, data: Portable): void {
       "DELETE FROM vault;DELETE FROM requests;DELETE FROM attachments;DELETE FROM extensions WHERE kind='skill' OR COALESCE(json_extract(data,'$.local'),0)=0",
     )
     db.prepare('INSERT OR REPLACE INTO snapshot(id,data) VALUES(1,?)').run(
-      JSON.stringify({ ...data.state, revision: engine.s.revision + 1 }),
+      JSON.stringify({ ...data.state, revision: engine.store.state.revision + 1 }),
     )
     const attachment = db.prepare('INSERT INTO attachments(id,data) VALUES(?,?)')
     for (const [id, encoded] of Object.entries(data.attachments))

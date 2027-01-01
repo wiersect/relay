@@ -43,9 +43,7 @@ export function handoffs(s: State, task: Task) {
   const tr = teamText(s, task.batch)
   const deps = new Set(task.dependencies)
   return s.tasks
-    .filter(
-      (t) => deps.has(t.id) && t.batch === task.batch && t.status === 'Done' && t.owner !== task.owner,
-    )
+    .filter((t) => deps.has(t.id) && t.status === 'Done' && t.owner !== task.owner)
     .map((t) => {
       const files = t.files.slice(0, 12).join(', ') + (t.files.length > 12 ? ' …' : '')
       const title = tr('Verified {id}. Files for {next} · {files}', { id: t.id, next: task.id, files })

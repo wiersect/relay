@@ -1,3 +1,4 @@
+import { chatUrl } from './api'
 import { workspaceFetch } from './session'
 import { apiDefaults } from '../engine/endpoints'
 import { useEffect, useRef, useState } from 'react'
@@ -46,7 +47,13 @@ function FileCard({
   const Icon = /\.(zip|tar|gz)$/i.test(name) ? FileArchive : FileText
   const label = t('Download {name}', { name })
   const download = (
-    <a className="icon" href={src + '?download=1'} download={name} title={label} aria-label={label}>
+    <a
+      className="icon"
+      href={src + (src.includes('?') ? '&' : '?') + 'download=1'}
+      download={name}
+      title={label}
+      aria-label={label}
+    >
       <Download />
     </a>
   )
@@ -118,26 +125,18 @@ function Staged({ item, state }: { item: DraftFile; state: Attachments }) {
   ) : null
 }
 
-export function SentFiles({ files }: { files: Attachment[] }) {
+export function SentFiles({ files, thread }: { thread?: string; files: Attachment[] }) {
   const { t } = useI18n()
   return (
     <div className="sent-media" aria-label={t('Attachments')}>
       {files.map((file) => (
-        <FileCard key={file.id} {...file} src={'/api/attachments/' + file.id} />
+        <FileCard key={file.id} {...file} src={chatUrl('/api/attachments/' + file.id, thread)} />
       ))}
     </div>
   )
 }
 
-export function Staging({
-  state,
-  agent,
-  disabled,
-}: {
-  state: Attachments
-  agent: Agent
-  disabled: boolean
-}) {
+export function Staging({ state, agent, disabled }: { state: Attachments; agent: Agent; disabled: boolean }) {
   const { t } = useI18n()
   const { items, share } = state
   const audio = items.some((i) => i.file.type === 'audio/wav' && !i.transcribed)
@@ -172,11 +171,7 @@ export function Staging({
             ) : (
               <>
                 <label>
-                  <input
-                    type="checkbox"
-                    checked={share}
-                    onChange={(e) => state.setShare(e.target.checked)}
-                  />
+                  <input type="checkbox" checked={share} onChange={(e) => state.setShare(e.target.checked)} />
                   {t('Share contents with the Coordinator')}
                 </label>
                 <span>

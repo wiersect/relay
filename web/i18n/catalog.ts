@@ -1,3 +1,5 @@
+import { manualTask } from './manualTask.ts'
+import { chats } from './chats.ts'
 import { nineRouter } from './nineRouter.ts'
 import { team } from './team.ts'
 import { maintenance } from './maintenance.ts'
@@ -17,6 +19,8 @@ import { graph } from './graph.ts'
 import { project } from './project.ts'
 import { events } from './events.ts'
 export const catalog = {
+  ...manualTask,
+  ...chats,
   ...nineRouter,
   ...maintenance,
   ...common,

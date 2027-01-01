@@ -44,10 +44,13 @@ export type Job = {
   shell?: string
   verification?: boolean
 }
+export type StoredThread = { id: string; created: number; state: State }
 export type State = Omit<
   Board,
-  'activity' | 'files' | 'providers' | 'apiProviders' | 'replying' | 'nineRouter'
+  'activity' | 'files' | 'providers' | 'apiProviders' | 'replying' | 'nineRouter' | 'threads' | 'threadId'
 > & {
+  threads?: StoredThread[]
+  chatTitle?: string
   project: Files
   previous: Files
   jobs: Record<string, Job>
@@ -289,7 +292,10 @@ export class Store {
     }
   }
   save() {
-    this.state.revision++
-    this.db.prepare('INSERT OR REPLACE INTO snapshot VALUES(1,?)').run(JSON.stringify(this.state))
+    const revision = this.state.revision + 1
+    this.db
+      .prepare('INSERT OR REPLACE INTO snapshot VALUES(1,?)')
+      .run(JSON.stringify({ ...this.state, revision }))
+    this.state.revision = revision
   }
 }

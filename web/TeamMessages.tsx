@@ -16,6 +16,7 @@ import type { Mail, Task } from '../engine/types'
 import { regions } from '../i18n/core'
 import type { PanelProps } from './api'
 import { Avatar } from './components'
+import { ReplyMarkdown } from './ReplyMarkdown'
 import { useI18n } from './i18n'
 import './team.css'
 
@@ -184,9 +185,13 @@ function Feed({
                       <span className="line-clamp-2">{question.text}</span>
                     </div>
                   )}
-                  <p className="whitespace-pre-wrap leading-relaxed" dir="auto">
-                    {automated ? event(mail.text) : mail.text}
-                  </p>
+                  {automated ? (
+                    <p className="whitespace-pre-wrap leading-relaxed" dir="auto">
+                      {event(mail.text)}
+                    </p>
+                  ) : (
+                    <ReplyMarkdown text={mail.text} />
+                  )}
                 </div>
               </div>
             </article>

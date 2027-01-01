@@ -85,7 +85,20 @@ export type Proposal = {
   operation: Operation
   at: number
 }
+export type ThreadSummary = {
+  id: string
+  title: string
+  created: number
+  updated: number
+  running: number
+  approvals: number
+  tasks: number
+  paused: boolean
+  failed: number
+}
 export type Board = {
+  threadId?: string
+  threads?: ThreadSummary[]
   nineRouter?: import('./nine-router.ts').RouterProfile
   autoRepair?: boolean
   proposals?: Proposal[]

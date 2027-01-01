@@ -4,7 +4,7 @@ Build apps with a team of agents in a local web workspace. The Coordinator plans
 
 [User guide](https://github.com/wiersect/relay/blob/main/docs/guide.md) · [CLI agents](https://github.com/wiersect/relay/blob/main/CLI.md) · [Source](https://github.com/wiersect/relay)
 
-![Relay chat](https://raw.githubusercontent.com/wiersect/relay/v0.1.1/docs/chat.png)
+![Relay chat](https://raw.githubusercontent.com/wiersect/relay/main/docs/chat.png)
 
 ## Start in a trusted directory
 
@@ -19,6 +19,8 @@ npx @wiersect/relay
 Open [http://127.0.0.1:4317](http://127.0.0.1:4317). Sign in with `123456`, then set a new password immediately. You can enable two-factor authentication under **Settings → Security**.
 
 Try **Build a habit tracker**. Follow progress in the task board, read the team messages and open the generated app in Project. Press Ctrl+C to stop Relay.
+
+Use **New chat** for a separate conversation, board and project. Chats can run in parallel. Choose **New task** to assign work to a worker and optionally select prerequisites. You can rename chats, switch between them and review pending approvals from the sidebar.
 
 ## Install with npm
 

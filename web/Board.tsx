@@ -20,26 +20,35 @@ const statuses: Status[] = ['Pending', 'Running', 'Done', 'Failed', 'Blocked']
 export function TaskBoard({ board, actions }: PanelProps) {
   const { t, number, time, event } = useI18n()
   const [filter, choose] = useState('')
+  const create = (
+    <button className="btn primary" onClick={actions.newTask}>
+      <Plus />
+      {t('New task')}
+    </button>
+  )
   const tasks = board.tasks.filter((task) => !filter || task.owner === filter)
   if (!board.tasks.length)
     return (
       <div className="empty">
         <SquareKanban />
         <h2>{t('No tasks yet')}</h2>
-        <p>{t('Describe a project in chat to start a build.')}</p>
-        <button className="btn primary" onClick={() => actions.go('Chat')}>
-          {t('Open chat')}
-          <ArrowRight />
-        </button>
+        <p>{t('Assign a task directly or ask the Coordinator to plan a project.')}</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          {create}
+          <button className="btn" onClick={() => actions.go('Chat')}>
+            {t('Open chat')}
+            <ArrowRight />
+          </button>
+        </div>
       </div>
     )
   return (
     <section className="overflow-auto flex-1 p-4 sm:p-6 lg:p-8">
-      <header className="flex justify-between items-center gap-2 mb-6">
+      <header className="flex flex-wrap justify-between items-center gap-3 mb-6">
         <h2>
           {t('Tasks')} <span className="muted font-normal">({number(tasks.length)})</span>
         </h2>
-        <label className="field">
+        <label className="field order-last w-full sm:order-none sm:w-auto sm:max-w-xs sm:ml-auto">
           <select value={filter} onChange={(e) => choose(e.target.value)} aria-label={t('Filter by agent')}>
             <option value="">{t('All agents')}</option>
             {board.agents.map((a) => (
@@ -49,6 +58,7 @@ export function TaskBoard({ board, actions }: PanelProps) {
             ))}
           </select>
         </label>
+        {create}
       </header>
       <div className="lanes">
         {statuses.map((status) => {

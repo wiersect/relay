@@ -1,0 +1,99 @@
+.reply-markdown {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.reply-markdown :is(p, blockquote, ul, ol, pre, hr, .reply-table):not(:first-child) {
+  margin-block-start: 0.85em;
+}
+.reply-markdown :is(h2, h3, h4, h5, h6, .reply-label) {
+  line-height: 1.45;
+  font-weight: 680;
+  font-size: 1.08em;
+  letter-spacing: -0.02em;
+}
+.reply-markdown h2 {
+  font-size: 1.32em;
+}
+.reply-markdown h3 {
+  font-size: 1.18em;
+}
+.reply-markdown :is(h2, h3, h4, h5, h6, .reply-label):not(:first-child) {
+  margin-block-start: 1.25em;
+}
+.reply-markdown :is(h2, h3, h4, h5, h6, .reply-label) + :is(p, ul, ol):not(:first-child) {
+  margin-block-start: 0.36em;
+}
+.reply-markdown strong {
+  font-weight: 670;
+}
+.reply-markdown :is(ul, ol) {
+  list-style: disc;
+  padding-inline-start: 1.45em;
+}
+.reply-markdown ol {
+  list-style-type: decimal;
+}
+.reply-markdown li {
+  padding-inline-start: 0.16em;
+}
+.reply-markdown li::marker {
+  color: var(--blue);
+  font-weight: 600;
+}
+.reply-markdown li + li,
+.reply-markdown li :is(ul, ol):not(:first-child) {
+  margin-block-start: 0.36em;
+}
+.reply-markdown a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.reply-markdown code {
+  font-size: 0.9em;
+  letter-spacing: normal;
+}
+.reply-markdown :not(pre) > code {
+  padding: 0.08em 0.32em;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--hover);
+}
+.reply-markdown pre,
+.reply-table {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.reply-markdown pre {
+  padding: 12px 16px;
+  background: var(--bg);
+  white-space: pre;
+  line-height: 1.5;
+  tab-size: 2;
+}
+.reply-markdown hr {
+  border-color: var(--line);
+}
+.reply-markdown blockquote {
+  padding-inline-start: 1em;
+  color: var(--muted);
+  border-inline-start: 3px solid var(--line);
+}
+.reply-table table {
+  width: 100%;
+  font-size: 0.95em;
+  overflow-wrap: normal;
+}
+.reply-table th {
+  background: var(--hover);
+  font-weight: 620;
+}
+.reply-table :is(th, td) {
+  padding: 0.5em 0.85em;
+  vertical-align: top;
+}
+.reply-table td {
+  border-top: 1px solid var(--line);
+}

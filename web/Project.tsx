@@ -20,7 +20,7 @@ import {
   WrapText,
   X,
 } from 'lucide-react'
-import type { PanelProps } from './api'
+import { chatUrl, type PanelProps } from './api'
 import { Bot } from './art'
 import { useI18n } from './i18n'
 
@@ -114,8 +114,7 @@ const Source = memo(function Source({ text, wrap }: { text: string; wrap: boolea
       )}
       <pre
         className={
-          'flex-1 px-4 ' +
-          (wrap ? 'min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]' : 'whitespace-pre')
+          'flex-1 px-4 ' + (wrap ? 'min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]' : 'whitespace-pre')
         }
       >
         {text}
@@ -165,9 +164,7 @@ const Diff = memo(function Diff({ patch, wrap }: { patch: string; wrap: boolean 
             <span aria-hidden className="muted w-11 shrink-0 select-none text-right opacity-75">
               {!del && !info && current++}
             </span>
-            <span
-              className={'mx-3 w-2 shrink-0 select-none ' + (add ? 'text-emerald-600' : 'text-rose-500')}
-            >
+            <span className={'mx-3 w-2 shrink-0 select-none ' + (add ? 'text-emerald-600' : 'text-rose-500')}>
               {(add || del) && line[0]}
             </span>
             <code
@@ -232,7 +229,17 @@ const Statistics = memo(function Statistics({ file, diff }: { file: Document; di
   )
 })
 
-function Viewer({ path, diff, browse }: { path: string; diff: boolean; browse: () => void }) {
+function Viewer({
+  path,
+  diff,
+  browse,
+  thread,
+}: {
+  thread?: string
+  path: string
+  diff: boolean
+  browse: () => void
+}) {
   const { t } = useI18n()
   const [file, setFile] = useState<Document>()
   const [error, setError] = useState(false)
@@ -241,7 +248,9 @@ function Viewer({ path, diff, browse }: { path: string; diff: boolean; browse: (
   const [copied, setCopied] = useState<'' | 'Copied' | 'Copy failed'>('')
   useEffect(() => {
     const controller = new AbortController()
-    workspaceFetch('/api/file?' + new URLSearchParams({ path }), { signal: controller.signal })
+    workspaceFetch(chatUrl('/api/file?' + new URLSearchParams({ path }), thread), {
+      signal: controller.signal,
+    })
       .then(async (res) => {
         if (!res.ok) throw Error()
         const data = await res.json()
@@ -251,7 +260,7 @@ function Viewer({ path, diff, browse }: { path: string; diff: boolean; browse: (
         if (!controller.signal.aborted) setError(true)
       })
     return () => controller.abort()
-  }, [path, retry])
+  }, [path, retry, thread])
   useEffect(() => {
     if (!copied) return
     const timer = setTimeout(() => setCopied(''), 1800)
@@ -335,7 +344,7 @@ function Viewer({ path, diff, browse }: { path: string; diff: boolean; browse: (
   )
 }
 
-function Preview({ version, html }: { version: string; html: boolean }) {
+function Preview({ version, html, thread }: { thread?: string; version: string; html: boolean }) {
   const { t } = useI18n()
   const [phone, setPhone] = useState(false)
   const [reload, setReload] = useState(0)
@@ -390,7 +399,7 @@ function Preview({ version, html }: { version: string; html: boolean }) {
           className={
             'mx-auto block h-full w-full border-0 bg-white ' + (phone ? 'max-w-[390px] shadow-sm' : '')
           }
-          src="/preview"
+          src={chatUrl('/preview', thread)}
         />
       </div>
     </>
@@ -419,7 +428,11 @@ export function Project({ board, actions, initial }: PanelProps & { initial?: st
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <h2>{t('Project files')}</h2>
         {!!files.length && (
-          <a href="/api/download" download="relay-project.zip" className="btn primary">
+          <a
+            href={chatUrl('/api/download', board.threadId)}
+            download="relay-project.zip"
+            className="btn primary"
+          >
             <Download />
             {t('Download ZIP')}
           </a>
@@ -438,14 +451,9 @@ export function Project({ board, actions, initial }: PanelProps & { initial?: st
             <p className="muted max-w-xs">
               {waiting
                 ? t('Files appear here as each task passes verification.')
-                : t(
-                    'Describe what you want to build in chat. Your team’s verified files will appear here.',
-                  )}
+                : t('Describe what you want to build in chat. Your team’s verified files will appear here.')}
             </p>
-            <button
-              className="btn primary mt-2"
-              onClick={() => actions.go(waiting ? 'Task board' : 'Chat')}
-            >
+            <button className="btn primary mt-2" onClick={() => actions.go(waiting ? 'Task board' : 'Chat')}>
               {waiting ? t('View tasks') : t('Open chat')}
               <ChevronRight />
             </button>
@@ -479,7 +487,11 @@ export function Project({ board, actions, initial }: PanelProps & { initial?: st
               })}
             </div>
             {mode === 'Preview' ? (
-              <Preview version={version} html={files.some((path) => /\.html?$/i.test(path))} />
+              <Preview
+                thread={board.threadId}
+                version={version}
+                html={files.some((path) => /\.html?$/i.test(path))}
+              />
             ) : (
               <div className="flex min-h-0 flex-1 text-sm">
                 <div
@@ -515,6 +527,7 @@ export function Project({ board, actions, initial }: PanelProps & { initial?: st
                 <div className={'min-h-0 min-w-0 flex-1 lg:flex ' + (browse ? 'hidden' : 'flex')}>
                   {path && (
                     <Viewer
+                      thread={board.threadId}
                       key={path + '|' + revision}
                       path={path}
                       diff={mode === 'Diff'}

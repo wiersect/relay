@@ -1,3 +1,5 @@
+import { chats } from './chats.ts'
+import { manualTask } from './manualTask.ts'
 import { nineRouterErrors } from './nineRouter.ts'
 import { recoveryLabels } from './recovery.ts'
 import { reliability } from './reliability.ts'
@@ -349,13 +351,7 @@ export const events = {
     'Plafond de coût dépassé',
     'Had kos dilebihi',
   ],
-  'Unknown agent': [
-    'Agen tidak dikenal',
-    'ไม่พบเอเจนต์',
-    '未知智能体',
-    'Agent inconnu',
-    'Ejen tidak dikenali',
-  ],
+  'Unknown agent': ['Agen tidak dikenal', 'ไม่พบเอเจนต์', '未知智能体', 'Agent inconnu', 'Ejen tidak dikenali'],
   'Unknown provider': [
     'Penyedia tidak dikenal',
     'ไม่พบผู้ให้บริการ',
@@ -534,7 +530,13 @@ export function localizeEvent(t: Translate, text: string): string {
   return localizeDetail(t, text)
 }
 function localizeDetail(t: Translate, text: string) {
-  if (Object.hasOwn(events, text) || Object.hasOwn(media, text) || Object.hasOwn(reasoning, text))
+  if (
+    Object.hasOwn(chats, text) ||
+    Object.hasOwn(manualTask, text) ||
+    Object.hasOwn(events, text) ||
+    Object.hasOwn(media, text) ||
+    Object.hasOwn(reasoning, text)
+  )
     return t(text)
   const separator = text.indexOf(': ')
   if (separator > 0 && text.slice(separator + 2) === 'Requires an approved build or test')

@@ -55,6 +55,14 @@ Open [127.0.0.1:4317](http://127.0.0.1:4317). One process serves the web app and
 
 The built-in **Mock** provider works offline without API keys. It uses templates for habit trackers, notes, expenses and task lists. [Connect a model](#models-and-roles) for your own projects.
 
+## Work on multiple projects
+
+Choose **New chat** to give a project its own conversation, task board, files, and preview. Use the pencil beside a chat to rename it. You can switch chats while agents keep working, or open different chats in separate tabs.
+
+Use **New task** in the sidebar or task board to assign work directly. Choose a worker and enter a title. Add details, an API contract, or prerequisites when needed. For example, assign the layout to Nova and the API to Finn, then make an integration task depend on both. [See how chats and direct assignments work](docs/guide.md#chats-and-direct-assignments).
+
+![Notes app task board with a separate Habit tracker conversation in the sidebar](docs/multiple-chats.png)
+
 ## Example build
 
 Send this in **Chat** to reproduce the screenshots.

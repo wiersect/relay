@@ -1,0 +1,70 @@
+import type { Catalog } from '../../i18n/core.ts'
+
+export const manualTask = {
+  'New task': ['Tugas baru', 'งานใหม่', '新建任务', 'Nouvelle tâche', 'Tugas baharu'],
+  'Create task': ['Buat tugas', 'สร้างงาน', '创建任务', 'Créer la tâche', 'Cipta tugas'],
+  optional: ['opsional', 'ไม่บังคับ', '可选', 'facultatif', 'pilihan'],
+  'Assign a task directly or ask the Coordinator to plan a project.': [
+    'Tugaskan pekerjaan langsung ke agen atau minta Koordinator merencanakan proyek.',
+    'มอบหมายงานให้เอเจนต์โดยตรง หรือขอให้ผู้ประสานงานวางแผนโปรเจกต์',
+    '直接分配任务，或让协调员规划项目。',
+    'Attribuez une tâche directement ou demandez au coordinateur de planifier un projet.',
+    'Berikan tugas secara langsung atau minta Penyelaras merancang projek.',
+  ],
+  'Add or enable a worker to assign this task.': [
+    'Tambahkan atau aktifkan agen pelaksana untuk menugaskan pekerjaan ini.',
+    'เพิ่มหรือเปิดใช้งานเอเจนต์เพื่อมอบหมายงานนี้',
+    '请添加或启用工作智能体来分配此任务。',
+    'Ajoutez ou activez un agent pour lui attribuer cette tâche.',
+    'Tambah atau aktifkan ejen pelaksana untuk memberikan tugas ini.',
+  ],
+  'Leave blank to preserve existing interfaces.': [
+    'Kosongkan untuk mempertahankan antarmuka yang ada.',
+    'เว้นว่างไว้เพื่อคงอินเทอร์เฟซเดิม',
+    '留空以保留现有接口。',
+    'Laissez ce champ vide pour conserver les interfaces existantes.',
+    'Biarkan kosong untuk mengekalkan antara muka sedia ada.',
+  ],
+  'Work starts after the selected tasks pass verification.': [
+    'Pekerjaan dimulai setelah tugas yang dipilih lolos verifikasi.',
+    'งานจะเริ่มหลังจากงานที่เลือกผ่านการตรวจสอบแล้ว',
+    '所选任务通过验证后，工作才会开始。',
+    'Le travail commencera après validation des tâches sélectionnées.',
+    'Kerja bermula selepas tugas yang dipilih lulus pengesahan.',
+  ],
+  'The mock worker will write a sample report for this task.': [
+    'Agen simulasi akan menulis contoh laporan untuk tugas ini.',
+    'เอเจนต์จำลองจะเขียนรายงานตัวอย่างสำหรับงานนี้',
+    '模拟智能体会为此任务编写一份示例报告。',
+    'L’agent de démonstration rédigera un exemple de rapport pour cette tâche.',
+    'Ejen simulasi akan menulis contoh laporan bagi tugas ini.',
+  ],
+  'Could not create the task. Review the assignment and try again.': [
+    'Tugas tidak dapat dibuat. Periksa penugasan lalu coba lagi.',
+    'สร้างงานไม่ได้ โปรดตรวจสอบการมอบหมายแล้วลองอีกครั้ง',
+    '无法创建任务。请检查分配信息后重试。',
+    'Impossible de créer la tâche. Vérifiez son attribution et réessayez.',
+    'Tugas tidak dapat dicipta. Semak penugasan dan cuba lagi.',
+  ],
+  'Choose distinct tasks from this board as dependencies.': [
+    'Pilih tugas yang berbeda dari papan ini sebagai dependensi.',
+    'เลือกงานที่ไม่ซ้ำกันจากกระดานนี้เป็นงานที่ต้องทำให้เสร็จก่อน',
+    '请从此看板选择不重复的任务作为依赖项。',
+    'Sélectionnez des tâches distinctes de ce tableau comme dépendances.',
+    'Pilih tugas yang berbeza daripada papan ini sebagai kebergantungan.',
+  ],
+  'Assign work to a worker': [
+    'Tugaskan pekerjaan ke agen pelaksana',
+    'มอบหมายงานให้เอเจนต์ที่ปฏิบัติงาน',
+    '请将任务分配给工作智能体',
+    'Attribuez la tâche à un agent exécutant',
+    'Berikan kerja kepada ejen pelaksana',
+  ],
+  'Unsupported chat locale': [
+    'Bahasa obrolan tidak didukung',
+    'ไม่รองรับภาษาของแชตนี้',
+    '不支持此聊天语言',
+    'Langue de discussion non prise en charge',
+    'Bahasa sembang tidak disokong',
+  ],
+} satisfies Catalog

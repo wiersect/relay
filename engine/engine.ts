@@ -15,7 +15,8 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { agent, job, letter, limits, Store } from './storage.ts'
-import type { Job, Config } from './storage.ts'
+import { blankChat, shareTeam, threadSummary, chatTitle } from './chats.ts'
+import type { Job, Config, State, StoredThread } from './storage.ts'
 import { handoffs, mayRepair, reviewer, teamText } from './collaboration.ts'
 import type { Adapter, Agent, Board, Call, Task, ResponseTurn, Turn, Usage, Mail } from './types.ts'
 import { locales, type Locale } from '../i18n/core.ts'
@@ -70,19 +71,106 @@ export class Engine extends EventEmitter {
   extensions: Extensions
   private ledger: RequestLedger
   adapters: Record<string, Adapter>
-  port = 0
+  private localPort = 0
+  private readonly root: Engine
+  private readonly branch?: StoredThread
+  private readonly children = new Map<string, Engine>()
+  get port(): number {
+    return this.root.localPort
+  }
+  set port(value: number) {
+    this.root.localPort = value
+  }
+  get threadId() {
+    return this.branch?.id ?? 'main'
+  }
+  allChats(): Engine[] {
+    return [this.root, ...this.root.children.values()]
+  }
+  openChat(id: string): Engine {
+    const chat = id === 'main' ? this.root : this.root.children.get(id)
+    if (!chat || chat.closed) throw Error('Chat not found.')
+    return chat
+  }
+  private attach(thread: StoredThread) {
+    shareTeam(this.s, thread.state)
+    const child = new Engine(this.store.dir, this.adapters, this.config, undefined, { root: this, thread })
+    this.children.set(thread.id, child)
+    child.on('change', () => this.emit('change'))
+    return child
+  }
+  createChat(title?: string): Engine {
+    if (this !== this.root) return this.root.createChat(title)
+    if (this.closed) throw Error('Engine closed')
+    const name = title === undefined ? undefined : this.cleanTitle(title)
+    const thread = blankChat(this.s, name)
+    const { threads, revision } = this.s
+    this.s.threads = [...(threads ?? []), thread]
+    const child = this.attach(thread)
+    try {
+      this.store.save()
+    } catch (error) {
+      this.store.state.revision = revision
+      if (threads) this.s.threads = threads
+      else delete this.s.threads
+      this.children.delete(thread.id)
+      child.close()
+      throw error
+    }
+    this.emit('change')
+    return child
+  }
+  private cleanTitle(value: string) {
+    const title = chatTitle(value)
+    if (this.store.clean(title) !== title) throw Error('Only enter a key in the API key field')
+    return title
+  }
+  renameChat(title: string) {
+    if (this.closed) throw Error('Engine closed')
+    const old = this.s.chatTitle
+    const revision = this.store.state.revision
+    this.s.chatTitle = this.cleanTitle(title)
+    try {
+      this.store.save()
+    } catch (error) {
+      this.store.state.revision = revision
+      if (old === undefined) delete this.s.chatTitle
+      else this.s.chatTitle = old
+      throw error
+    }
+    this.emit('change')
+  }
+  private summaryForSidebar() {
+    const { s } = this
+    const approvals = s.approvals.length + (s.proposals?.filter((p) => current(s, p)).length ?? 0)
+    return threadSummary(
+      s,
+      this.threadId,
+      this.branch?.created ?? s.chat[0]?.at ?? 0,
+      this.live.size,
+      approvals,
+    )
+  }
   live = new Map<string, Live>()
   closed = false
   private wake?: ReturnType<typeof setTimeout>
   private consulting = new Map<AbortController, string>()
   readonly config: Config
-  constructor(dir: string, adapters: Record<string, Adapter>, config: Config = {}, configPath?: string) {
+  constructor(
+    dir: string,
+    adapters: Record<string, Adapter>,
+    config: Config = {},
+    configPath?: string,
+    scope?: { root: Engine; thread: StoredThread },
+  ) {
     super()
     this.config = config
     this.adapters = adapters
-    this.store = new Store(dir, config, Object.keys(adapters), configPath)
-    this.extensions = new Extensions(this.store, config.mcpServers)
-    this.ledger = new RequestLedger(this.store)
+    this.root = scope?.root ?? this
+    this.branch = scope?.thread
+    this.store = scope?.root.store ?? new Store(dir, config, Object.keys(adapters), configPath)
+    this.extensions = scope?.root.extensions ?? new Extensions(this.store, config.mcpServers)
+    this.ledger = scope?.root.ledger ?? new RequestLedger(this.store)
     const s = this.s
     s.proposals ??= []
     // A restarted host cannot know whether an issued external action completed.
@@ -103,16 +191,23 @@ export class Engine extends EventEmitter {
         this.fail(t, 'Interrupted during a shell command. Inspect and retry.')
       } else note(t, 'Restored from checkpoint')
     }
-    this.save()
+    if (!scope) {
+      for (const thread of s.threads ?? []) this.attach(thread)
+      this.save()
+    }
   }
-  reloadAfterImport() {
+  reloadAfterImport(): void {
+    if (this !== this.root) return this.root.reloadAfterImport()
+    for (const child of this.children.values()) child.close()
+    this.children.clear()
     this.store.reload()
     this.extensions = new Extensions(this.store, this.config.mcpServers)
     this.ledger = new RequestLedger(this.store)
+    for (const thread of this.s.threads ?? []) this.attach(thread)
     this.emit('change')
   }
-  get s() {
-    return this.store.state
+  get s(): State {
+    return this.branch?.state ?? this.store.state
   }
   save() {
     this.store.save()
@@ -124,12 +219,15 @@ export class Engine extends EventEmitter {
       { at: Date.now(), agent, text: this.store.clean(text).slice(0, 2000), task },
     ]
   }
-  board(): Board {
-    const { project, previous, jobs, serial, ...state } = this.s
+  board(navigation = true): Board {
+    const { project, previous, jobs, serial, threads, chatTitle, ...state } = this.s
     state.proposals = state.proposals?.filter((p) => current(this.s, p)) ?? []
     const activity = Object.fromEntries([...this.live.values()].map((r) => [r.owner, r.activity]))
     return {
       ...state,
+      threadId: this.threadId,
+      ...(navigation && { threads: this.allChats().map((c) => c.summaryForSidebar()) }),
+      revision: this.store.state.revision,
       tasks: state.tasks.map((t) => (this.canContinue(t) ? { ...t, canContinue: true } : t)),
       nineRouter: routerProfile(this.store),
       activity,
@@ -148,20 +246,21 @@ export class Engine extends EventEmitter {
   using(id: string) {
     return [...this.live.values()].some((r) => r.owner === id)
   }
-  private saveAgent(change: () => void, restoreAccess?: () => void) {
+  private saveShared(change: () => void, restoreAccess?: () => void) {
     // Mutations replace affected objects only. Do not reload the whole
     // checkpoint on failure: active workers retain references to their jobs.
-    const previous = { ...this.s }
+    const previous = this.allChats().map((chat) => ({ chat, before: { ...chat.s } }))
     const { db } = this.store
     db.exec('BEGIN IMMEDIATE')
     try {
       change()
+      for (const child of this.children.values()) shareTeam(this.s, child.s)
       this.store.save()
       db.exec('COMMIT')
     } catch (e) {
       // Some write failures let SQLite roll the transaction back itself.
       if (db.isTransaction !== false) db.exec('ROLLBACK')
-      Object.assign(this.s, previous)
+      for (const { chat, before } of previous) Object.assign(chat.s, before)
       restoreAccess?.()
       this.store.reloadKeys()
       throw e
@@ -182,14 +281,15 @@ export class Engine extends EventEmitter {
       return changed
     })
   }
-  updateRouter(change: RouterChange) {
+  private inUseAnywhere(id: string) {
+    return this.allChats().some((c) => c.using(id) || [...c.consulting.values()].includes(id))
+  }
+  updateRouter(change: RouterChange): { profile: RouterChange['profile']; models: RouterChange['models'] } {
+    if (this !== this.root) return this.root.updateRouter(change)
     const linked = this.s.agents.filter((a) => a.provider === '9router')
-    if (
-      !change.refresh &&
-      linked.some((a) => this.using(a.id) || [...this.consulting.values()].includes(a.id))
-    )
+    if (!change.refresh && linked.some((a) => this.inUseAnywhere(a.id)))
       throw Error('Wait for 9Router agents to finish before changing the connection.')
-    this.saveAgent(() => {
+    this.saveShared(() => {
       commitRouterChange(this.store, change)
       if (change.refresh) return
       const { choice, baseUrl, hasKey } = change.profile
@@ -197,7 +297,7 @@ export class Engine extends EventEmitter {
       this.s.agents = this.s.agents.map((a) =>
         ids.has(a.id) ? { ...a, baseUrl: choice === 'on' ? baseUrl : '', hasKey } : a,
       )
-      this.resetAgreements(ids)
+      for (const chat of this.allChats()) chat.resetAgreements(new Set(ids))
     })
     // The prepared credential never leaves the server.
     return { profile: change.profile, models: change.models }
@@ -205,7 +305,8 @@ export class Engine extends EventEmitter {
   configure(
     data: Partial<Agent> & { key?: string; removeKey?: boolean; routerRevision?: string },
     test = false,
-  ) {
+  ): { a: Agent; key: string | undefined } {
+    if (this !== this.root) return this.root.configure(data, test)
     const id = data.id ? this.getAgent(data.id).id : letter(this.s.serial)
     const before = this.s.agents.find((a) => a.id === id)
     const a = agent(id, data, Object.keys(this.adapters))
@@ -240,7 +341,7 @@ export class Engine extends EventEmitter {
     )
       throw Error('Use HTTPS for remote API keys')
     if (test) return { a, key }
-    if (this.using(id)) throw Error('Wait for this agent to finish or stop its task')
+    if (this.inUseAnywhere(id)) throw Error('Wait for this agent to finish or stop its task')
     if (
       Object.values(a).some(
         (v) => this.store.clean(String(v)) !== String(v) || (key && String(v).includes(key)),
@@ -248,9 +349,9 @@ export class Engine extends EventEmitter {
     )
       throw Error('Only enter a key in the API key field')
     a.hasKey = !!key
-    this.saveAgent(() => {
+    this.saveShared(() => {
       this.store.setKey(id, shared ? '' : (key ?? ''))
-      this.resetAgreements(new Set([id]))
+      for (const chat of this.allChats()) chat.resetAgreements(new Set([id]))
       this.s.agents = before
         ? this.s.agents.map((item) => (item === before ? a : item))
         : [...this.s.agents, a]
@@ -295,12 +396,16 @@ export class Engine extends EventEmitter {
       throw Error(probeFailure(e, signal))
     }
   }
-  remove(id: string) {
+  remove(id: string): void {
+    if (this !== this.root) return this.root.remove(id)
     this.getAgent(id)
     if (id === 'A') throw Error('The Coordinator is required')
-    if (this.using(id) || this.s.tasks.some((t) => t.owner === id && t.status !== 'Done'))
+    if (
+      this.inUseAnywhere(id) ||
+      this.allChats().some((c) => c.s.tasks.some((t) => t.owner === id && t.status !== 'Done'))
+    )
       throw Error('This agent still owns unfinished tasks')
-    this.saveAgent(() => {
+    this.saveShared(() => {
       this.extensions.removeAgent(id)
       this.s.agents = this.s.agents.filter((a) => a.id !== id)
       this.store.setKey(id, '')
@@ -366,22 +471,20 @@ export class Engine extends EventEmitter {
       for (const [call, id] of this.consulting) if (id === op.id) call.abort()
     }
     this.emit('change')
-    this.tick()
+    this.dispatch()
   }
   setAutoRepair(enabled: unknown) {
     if (typeof enabled !== 'boolean') throw Error('Choose whether to enable automatic repair.')
-    const before = this.s.autoRepair
-    const revision = this.s.revision
-    this.s.autoRepair = enabled
+    const root = this.root
+    const before = root.s.autoRepair
     try {
-      this.store.save()
+      root.saveShared(() => {
+        root.s.autoRepair = enabled
+      })
     } catch (error) {
-      this.s.revision = revision
-      if (before === undefined) delete this.s.autoRepair
-      else this.s.autoRepair = before
+      if (before === undefined) for (const c of root.allChats()) delete c.s.autoRepair
       throw error
     }
-    this.emit('change')
   }
   // The step guard runs before a new tool or turn starts. A stopped attempt can
   // retain its draft and the unstarted queue, including in older checkpoints.
@@ -426,15 +529,19 @@ export class Engine extends EventEmitter {
       throw error
     }
     this.emit('change')
-    this.tick()
+    this.dispatch()
   }
   control(action: string, id?: string, value?: Board['limits'], expectedAttempt?: number) {
     const s = this.s
     if (action === 'pause') s.paused = true
     else if (action === 'resume') s.paused = false
     else if (action === 'continue') return this.continueTask(id, expectedAttempt)
-    else if (action === 'limits' && value) s.limits = limits(value)
-    else if (action === 'stop') {
+    else if (action === 'limits' && value) {
+      const next = limits(value)
+      return this.root.saveShared(() => {
+        this.root.s.limits = next
+      })
+    } else if (action === 'stop') {
       for (const t of s.tasks.filter(
         (t) => (!id || t.id === id) && ['Pending', 'Blocked', 'Running'].includes(t.status),
       )) {
@@ -452,7 +559,7 @@ export class Engine extends EventEmitter {
     } else if (action === 'retry') return this.recover({ action, id })
     else throw Error('Unknown control')
     this.save()
-    this.tick()
+    this.dispatch()
   }
   fail(t: Task, error: string) {
     delete t.held
@@ -493,17 +600,17 @@ export class Engine extends EventEmitter {
       at: Date.now(),
     })
     this.s.jobs[id] = entry
-    const revision = this.s.revision
+    const revision = this.store.state.revision
     try {
       this.store.saveMessage(files)
     } catch (e) {
-      this.s.revision = revision
+      this.store.state.revision = revision
       this.s.chat.pop()
       delete this.s.jobs[id]
       throw e
     }
     this.emit('change')
-    this.tick()
+    this.dispatch()
     return id
   }
   respond(id: string, text: string) {
@@ -530,11 +637,11 @@ export class Engine extends EventEmitter {
       note(t, 'Awaiting API contract agreement')
     }
     this.log('A', 'Assigned ' + tasks.length + ' tasks and proposed the API contract')
-    queueMicrotask(() => this.tick())
+    queueMicrotask(() => this.dispatch())
     return ids
   }
   summary(forCoordinator = false) {
-    const { agents, tasks, activity, paused, files, proposals } = this.board()
+    const { agents, tasks, activity, paused, files, proposals } = this.board(false)
     return {
       team: agents.map(({ id, name, role, disabled, provider }) => ({
         id,
@@ -591,7 +698,11 @@ export class Engine extends EventEmitter {
     // An implementation sees its build's conversation and unscoped notes.
     // Coordinator chat can still answer questions about earlier builds.
     const batch = task && new Set(this.s.tasks.filter((t) => t.batch === task.batch).map((t) => t.id))
-    return this.s.messages.filter((m) => m.to === id && (!batch || !m.task || batch.has(m.task)))
+    return this.s.messages.filter(
+      (m) =>
+        m.to === id &&
+        (!batch || !m.task || batch.has(m.task) || (m.kind === 'handoff' && m.related === task?.id)),
+    )
   }
   step(r: Live) {
     const j = r.job
@@ -644,7 +755,7 @@ export class Engine extends EventEmitter {
     const measured = measure(turn, result)
     if (r) {
       const previous = this.s.usage[a.id]
-      const { revision } = this.s
+      const { revision } = this.store.state
       const { cost } = r.job
       const total = previous ? { ...previous } : usage()
       addUsage(total, measured)
@@ -657,7 +768,7 @@ export class Engine extends EventEmitter {
         // A later checkpoint must not re-apply counters from a failed transaction.
         if (previous) this.s.usage[a.id] = previous
         else delete this.s.usage[a.id]
-        this.s.revision = revision
+        this.store.state.revision = revision
         r.job.cost = cost
         if (r.task) r.task.cost = cost
         throw error
@@ -769,7 +880,12 @@ export class Engine extends EventEmitter {
     else throw Error('Empty provider response')
     this.save()
   }
-  async mcp(token: string, call: Call) {
+  async mcp(token: string, call: Call): Promise<unknown> {
+    // CLI tools use the turn capability, never a browser-selected chat.
+    if (token && this === this.root) {
+      for (const child of this.children.values())
+        if ([...child.live.values()].some((r) => r.turn === token)) return child.mcp(token, call)
+    }
     const r = token && [...this.live.values()].find((r) => r.turn === token)
     if (!r || r.abort.signal.aborted || this.closed) throw Error('Invalid or expired MCP session')
     if (r.busy || r.job.finished) throw Error('Session is busy or finished')
@@ -980,7 +1096,7 @@ export class Engine extends EventEmitter {
     }
   }
   folder(r: Live) {
-    return join(this.store.dir, 'workspaces', r.owner, r.id)
+    return join(this.store.dir, 'workspaces', ...(this.branch ? ['chats', this.threadId] : []), r.owner, r.id)
   }
   approve(id: string, allow: boolean) {
     if (typeof allow !== 'boolean') throw Error('Choose approve or reject')
@@ -1291,10 +1407,15 @@ export class Engine extends EventEmitter {
         this.live.delete(id)
         if (this.closed) return
         this.save()
-        this.tick()
+        this.dispatch()
       })
   }
   tick() {
+    if (this.closed) return
+    for (const child of this.children.values()) child.tick()
+    this.dispatch()
+  }
+  private dispatch() {
     if (this.closed) return
     if (!this.using('A')) {
       const chat = this.pendingChats()[0]
@@ -1304,7 +1425,7 @@ export class Engine extends EventEmitter {
     if (this.s.paused) return
     const { ready, changed, next } = schedule(this.s, [...this.live.values()])
     if (Number.isFinite(next)) {
-      this.wake = setTimeout(() => this.tick(), Math.max(1, next - Date.now()))
+      this.wake = setTimeout(() => this.dispatch(), Math.max(1, next - Date.now()))
       this.wake.unref()
     }
     for (const t of ready) this.launch(t.id, t)
@@ -1313,9 +1434,12 @@ export class Engine extends EventEmitter {
   close() {
     if (this.closed) return
     this.closed = true
+    for (const child of this.children.values()) child.close()
     clearTimeout(this.wake)
     for (const r of this.live.values()) r.abort.abort()
-    this.ledger.close()
-    this.store.db.close()
+    if (this === this.root) {
+      this.ledger.close()
+      this.store.db.close()
+    }
   }
 }

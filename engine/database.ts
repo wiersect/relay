@@ -12,6 +12,7 @@ import {
 } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { chatTitle } from './chats.ts'
 import { validateFiles } from './workspace.ts'
 import type { State } from './storage.ts'
 import type { Entry } from './analytics.ts'
@@ -39,8 +40,7 @@ export function backupCount(dir: string) {
   const root = join(dir, 'backups')
   return existsSync(root)
     ? readdirSync(root, { withFileTypes: true }).filter(
-        (d) =>
-          d.isDirectory() && !d.name.startsWith('.') && existsSync(join(root, d.name, 'manifest.json')),
+        (d) => d.isDirectory() && !d.name.startsWith('.') && existsSync(join(root, d.name, 'manifest.json')),
       ).length
     : 0
 }
@@ -102,6 +102,30 @@ export function readState(db: DatabaseSync): State {
   const row = db.prepare('SELECT data FROM snapshot WHERE id=1').get()
   if (!row) throw Error('Missing workspace checkpoint')
   const s = JSON.parse(String(row.data)) as State
+  validateState(s)
+  if (s.threads !== undefined) {
+    if (!Array.isArray(s.threads)) throw Error('Invalid chat history')
+    const ids = new Set<string>()
+    for (const { id, created, state } of s.threads) {
+      if (
+        typeof id !== 'string' ||
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id) ||
+        ids.has(id) ||
+        !Number.isSafeInteger(created) ||
+        created < 0 ||
+        !state ||
+        state.threads !== undefined
+      )
+        throw Error('Invalid chat history')
+      ids.add(id)
+      validateState(state)
+    }
+  }
+  return s
+}
+
+function validateState(s: State) {
+  if (s.chatTitle !== undefined) chatTitle(s.chatTitle)
   if (
     !Array.isArray(s.agents) ||
     s.agents[0]?.id !== 'A' ||
@@ -119,7 +143,6 @@ export function readState(db: DatabaseSync): State {
   // Previous revisions can contain files from more than one project snapshot.
   if (!s.previous || Array.isArray(s.previous) || typeof s.previous !== 'object')
     throw Error('Invalid file history')
-  return s
 }
 export const requestKeys =
   'id at agent name provider model kind task status duration input cached output cost inputCost outputCost estimated'

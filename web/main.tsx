@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from 'react'
+import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   MessageSquare,
@@ -35,6 +35,8 @@ import { subscribeBoard } from './board-stream'
 import { Dialog, AgentLine, ReloadPanel } from './components'
 import { RecoveryNotice, ProposalNotice, reviewLimits } from './Recovery'
 import { NineRouterOffer } from './NineRouter'
+import { Chats, NewChat } from './Chats'
+import { NewTask } from './NewTask'
 import { Chat } from './Chat'
 import { Agents, TaskBoard, TaskDetail } from './Board'
 import { Settings, AgentEditor } from './Settings'
@@ -43,6 +45,7 @@ import { Graph } from './graph/Graph'
 import '@fontsource-variable/inter/index.css'
 import '@fontsource-variable/manrope/index.css'
 import './style.css'
+import './replies.css'
 
 const Analytics = lazy(() =>
   import('./analytics/Analytics')
@@ -137,9 +140,25 @@ function ApprovalNotice({
     </div>
   )
 }
+function currentThread() {
+  return new URL(location.href).searchParams.get('chat') || 'main'
+}
+function chatLink(id: string, replace = false) {
+  const url = new URL(location.href)
+  if (id === 'main') url.searchParams.delete('chat')
+  else url.searchParams.set('chat', id)
+  if (replace) history.replaceState(null, '', url)
+  else history.pushState(null, '', url)
+}
+
 function Workspace({ session, dark, toggle }: { session: Session; dark: boolean; toggle: () => void }) {
   const { t, money, event, number } = useI18n()
   const [board, set] = useState<Board>()
+  const [thread, selectThread] = useState(currentThread)
+  // Only keep composers that have been visited in this signed-in tab.
+  // Their draft text and attachments stay in memory and are cleared on logout.
+  const [visited, remember] = useState<string[]>([])
+  const switching = useRef(0)
   const [connected, online] = useState(false)
   const [page, setPage] = useState<Page>('Chat')
   const [fold, collapse] = useState(false)
@@ -148,24 +167,49 @@ function Workspace({ session, dark, toggle }: { session: Session; dark: boolean;
   const [teamBuild, setTeamBuild] = useState('')
   const [file, loadFile] = useState<string>()
   const [modal, show] = useState<
-    { type: 'agent'; agent?: Agent; provider?: '9router' } | { type: 'stop' } | { type: 'task'; id: string }
+    | { type: 'agent'; agent?: Agent; provider?: '9router' }
+    | { type: 'stop' }
+    | { type: 'newTask' }
+    | { type: 'task'; id: string }
   >()
   const [error, alert] = useState('')
   const close = () => show(undefined)
-  useEffect(
-    () =>
-      subscribeBoard(
-        (next) => {
-          set(next)
-          online(true)
-        },
-        () => {
-          online(false)
-          void refreshSession()
-        },
-      ),
-    [session.expiresAt],
-  )
+  useEffect(() => {
+    let subscribed = true
+    const stop = subscribeBoard(
+      (next) => {
+        if (!subscribed) return
+        const id = next.threadId ?? 'main'
+        if (id !== thread) {
+          // A restored backup may no longer contain the linked chat.
+          chatLink(id, true)
+          selectThread(id)
+          go('Chat')
+        }
+        remember((previous) => {
+          const existing = new Set(next.threads?.map((row) => row.id) ?? [id])
+          if (previous.includes(id) && previous.every((t) => existing.has(t))) return previous
+          return [...previous.filter((t) => t !== id && existing.has(t)), id]
+        })
+        set(next)
+        online(true)
+      },
+      () => {
+        online(false)
+        void refreshSession()
+      },
+      thread,
+    )
+    return () => {
+      subscribed = false
+      stop()
+    }
+  }, [session.expiresAt, thread])
+  useEffect(() => {
+    const back = () => switchTo(currentThread(), false)
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [])
   useEffect(() => {
     const hide = (e: KeyboardEvent) => {
       if (e.key === 'Escape') expose(false)
@@ -186,8 +230,39 @@ function Workspace({ session, dark, toggle }: { session: Session; dark: boolean;
     close()
     expose(false)
   }
+  function switchTo(id: string, push = true) {
+    switching.current++
+    if (push && id !== currentThread()) chatLink(id)
+    selectThread(id)
+    alert('')
+    go('Chat')
+  }
   const actions: Actions = {
     go,
+    switchChat: (id) => switchTo(id),
+    newChat: async () => {
+      const request = ++switching.current
+      try {
+        const result = await post('chats', {})
+        if (result.id && switching.current === request) switchTo(result.id)
+      } catch (error) {
+        alert((error as Error).message)
+      }
+    },
+    newTask: () => {
+      if (!board || (board.threadId ?? 'main') !== thread) return
+      expose(false)
+      show({ type: 'newTask' })
+    },
+    renameChat: async (title, id) => {
+      try {
+        await post('chats/rename', { title }, undefined, id)
+        return true
+      } catch (error) {
+        alert((error as Error).message)
+        return false
+      }
+    },
     openFile: (path) => {
       go('Project')
       loadFile(path)
@@ -207,7 +282,7 @@ function Workspace({ session, dark, toggle }: { session: Session; dark: boolean;
     },
     run: async (path, data) => {
       try {
-        await post(path, data)
+        await post(path, data, undefined, board?.threadId)
         return true
       } catch (e) {
         alert((e as Error).message)
@@ -222,6 +297,10 @@ function Workspace({ session, dark, toggle }: { session: Session; dark: boolean;
         {t('Connecting to Relay…')}
       </div>
     )
+  const threadId = board.threadId ?? 'main'
+  const current = board.threads?.find((c) => c.id === threadId)
+  const changing = threadId !== thread
+  const scopeName = page === 'Usage & Analytics' || page === 'Settings' ? t('All chats') : current?.title
   const active = board.tasks.filter((t) => !['Done', 'Failed'].includes(t.status)).length
   const usage = Object.values(board.usage)
   const cost = usage.reduce((n, m) => n + m.cost, 0)
@@ -245,6 +324,7 @@ function Workspace({ session, dark, toggle }: { session: Session; dark: boolean;
           </button>
         </div>
         <div className="flex-1 overflow-auto px-4">
+          <NewChat {...props} />
           <nav>
             {nav.map(([title, Icon]) => (
               <button
@@ -258,6 +338,7 @@ function Workspace({ session, dark, toggle }: { session: Session; dark: boolean;
               </button>
             ))}
           </nav>
+          <Chats {...props} />
           <div className="team-title">
             {t('Your team')}
             <button
@@ -298,10 +379,7 @@ function Workspace({ session, dark, toggle }: { session: Session; dark: boolean;
             </span>
           </button>
           <div className="flex items-center gap-2">
-            <button
-              className={'nav ' + (page === 'Settings' ? 'active' : '')}
-              onClick={() => go('Settings')}
-            >
+            <button className={'nav ' + (page === 'Settings' ? 'active' : '')} onClick={() => go('Settings')}>
               <Cog />
               {t('Settings')}
             </button>
@@ -316,71 +394,86 @@ function Workspace({ session, dark, toggle }: { session: Session; dark: boolean;
           </div>
         </div>
       </aside>
-      <main>
-        <header className="bar mainbar">
-          <div className="flex gap-3 items-center min-w-0">
-            <button
-              className="icon desktop"
-              onClick={() => collapse(!fold)}
-              aria-label={t('Toggle sidebar')}
-            >
-              <PanelLeft />
-            </button>
-            <button className="icon mobile" onClick={() => expose(true)} aria-label={t('Open navigation')}>
-              <Menu />
-            </button>
-            <span className="divider desktop" />
-            <b className="truncate">{t(page === 'Chat' ? 'Coordinator chat' : page)}</b>
+      <main aria-busy={changing}>
+        {changing && (
+          <div className="empty flex-1">
+            <LoaderCircle className="animate-spin" />
+            {t('Connecting to Relay…')}
           </div>
-          <div className="flex gap-2 sm:gap-3 items-center">
-            {(active > 0 || board.paused || board.replying > 0) && (
-              <>
-                <button
-                  className="btn control"
-                  title={t(board.paused ? 'Resume' : 'Pause')}
-                  onClick={() => control(board.paused ? 'resume' : 'pause')}
-                >
-                  {board.paused ? <Play /> : <Pause />}
-                  <span>{t(board.paused ? 'Resume' : 'Pause')}</span>
-                </button>
-                <button
-                  className="btn control danger"
-                  title={t('Stop')}
-                  onClick={() => show({ type: 'stop' })}
-                >
-                  <Square />
-                  <span>{t('Stop')}</span>
-                </button>
-              </>
-            )}
-            <span className={'connection ' + (connected ? '' : 'lost')}>
-              <i />
-              {t(connected ? 'Connected' : 'Reconnecting')}
-            </span>
-            <span className="divider" />
-            <LanguagePicker />
-            <button className="icon" onClick={toggle} aria-label={t(dark ? 'Light mode' : 'Dark mode')}>
-              {dark ? <Sun /> : <Moon />}
-            </button>
-          </div>
-        </header>
-        {board.paused && (
-          <p className="approval">
-            {t('Work paused. Running model calls can finish. Chat stays available.')}
-          </p>
         )}
-        <div className="max-h-[35vh] overflow-auto">
-          {board.approvals.map((a) => (
-            <ApprovalNotice key={a.id} {...props} approval={a} />
-          ))}
-          {board.proposals?.map((proposal) => (
-            <ProposalNotice key={proposal.id} board={board} proposal={proposal} />
-          ))}
-          {page === 'Chat' && board.nineRouter?.choice === 'ask' && <NineRouterOffer {...props} />}
-          {page === 'Chat' && <RecoveryNotice {...props} />}
+        <div className={changing ? 'hidden' : 'contents'} inert={changing} key={threadId}>
+          <header className="bar mainbar">
+            <div className="flex gap-3 items-center min-w-0">
+              <button
+                className="icon desktop"
+                onClick={() => collapse(!fold)}
+                aria-label={t('Toggle sidebar')}
+              >
+                <PanelLeft />
+              </button>
+              <button className="icon mobile" onClick={() => expose(true)} aria-label={t('Open navigation')}>
+                <Menu />
+              </button>
+              <span className="divider desktop" />
+              <b className="truncate" title={scopeName}>
+                {page === 'Chat' ? current?.title || t('Coordinator chat') : t(page)}
+                {page !== 'Chat' && scopeName && (
+                  <span className="muted font-normal max-sm:hidden"> · {scopeName}</span>
+                )}
+              </b>
+            </div>
+            <div className="flex gap-2 sm:gap-3 items-center">
+              {(active > 0 || board.paused || board.replying > 0) && (
+                <>
+                  <button
+                    className="btn control"
+                    title={t(board.paused ? 'Resume' : 'Pause')}
+                    onClick={() => control(board.paused ? 'resume' : 'pause')}
+                  >
+                    {board.paused ? <Play /> : <Pause />}
+                    <span>{t(board.paused ? 'Resume' : 'Pause')}</span>
+                  </button>
+                  <button
+                    className="btn control danger"
+                    title={t('Stop')}
+                    onClick={() => show({ type: 'stop' })}
+                  >
+                    <Square />
+                    <span>{t('Stop')}</span>
+                  </button>
+                </>
+              )}
+              <span className={'connection ' + (connected ? '' : 'lost')}>
+                <i />
+                {t(connected ? 'Connected' : 'Reconnecting')}
+              </span>
+              <span className="divider" />
+              <LanguagePicker />
+              <button className="icon" onClick={toggle} aria-label={t(dark ? 'Light mode' : 'Dark mode')}>
+                {dark ? <Sun /> : <Moon />}
+              </button>
+            </div>
+          </header>
+          {board.paused && (
+            <p className="approval">
+              {t('Work paused. Running model calls can finish. Chat stays available.')}
+            </p>
+          )}
+          <div className="max-h-[35vh] overflow-auto">
+            {board.approvals.map((a) => (
+              <ApprovalNotice key={a.id} {...props} approval={a} />
+            ))}
+            {board.proposals?.map((proposal) => (
+              <ProposalNotice key={proposal.id} board={board} proposal={proposal} />
+            ))}
+            {page === 'Chat' && board.nineRouter?.choice === 'ask' && <NineRouterOffer {...props} />}
+            {page === 'Chat' && <RecoveryNotice {...props} />}
+          </div>
         </div>
-        <Chat {...props} visible={page === 'Chat'} />
-        {page === 'Chat' ? null : page === 'Task board' ? (
+        {visited.map((id) => (
+          <Chat key={id} {...props} visible={!changing && id === threadId && page === 'Chat'} />
+        ))}
+        {changing || page === 'Chat' ? null : page === 'Task board' ? (
           <TaskBoard {...props} />
         ) : page === 'Agents' ? (
           <Agents {...props} selected={selected} />
@@ -406,12 +499,14 @@ function Workspace({ session, dark, toggle }: { session: Session; dark: boolean;
           <Project {...props} initial={file} />
         )}
       </main>
+      {modal?.type === 'newTask' && <NewTask {...props} close={close} />}
       {modal?.type === 'agent' && (
         <AgentEditor {...props} agent={modal.agent} preferredProvider={modal.provider} close={close} />
       )}
       {selectedTask && <TaskDetail key={selectedTask.id} {...props} task={selectedTask} close={close} />}
       {modal?.type === 'stop' && (
-        <Dialog title={t('Stop this run?')} close={close}>
+        <Dialog title={t('Stop work in this chat?')} close={close}>
+          {current?.title && <b className="block break-words mb-2">{current.title}</b>}
           <p>{t('All unfinished tasks will be marked as failed. You can retry them individually.')}</p>
           <div className="flex justify-end gap-2 mt-6">
             <button className="btn" onClick={close}>
@@ -424,7 +519,7 @@ function Workspace({ session, dark, toggle }: { session: Session; dark: boolean;
                 close()
               }}
             >
-              {t('Stop all tasks')}
+              {t('Stop this chat only')}
             </button>
           </div>
         </Dialog>

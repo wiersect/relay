@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { Hero, Landscape } from './art'
 import { Avatar } from './components'
+import { ReplyMarkdown } from './ReplyMarkdown'
 import { useI18n } from './i18n'
 import { type PanelProps } from './api'
 
@@ -357,7 +358,7 @@ export function Chat({ board, actions, visible }: PanelProps & { visible: boolea
             return m.from === 'user' ? (
               <div key={m.id} className="flex justify-end">
                 <div className="user-msg">
-                  {m.attachments?.length ? <SentFiles files={m.attachments} /> : null}
+                  {m.attachments?.length ? <SentFiles thread={board.threadId} files={m.attachments} /> : null}
                   {m.text && <span>{m.text}</span>}
                 </div>
               </div>
@@ -369,11 +370,11 @@ export function Chat({ board, actions, visible }: PanelProps & { visible: boolea
                     <b>{a.name}</b>
                     <small>{time(m.at)}</small>
                   </div>
-                  <p className="whitespace-pre-wrap break-words leading-6">
-                    {m.text.startsWith('Coordinator error · ') || m.text === 'Stopped by user.' || m.direct
-                      ? event(m.text)
-                      : m.text}
-                  </p>
+                  {m.text.startsWith('Coordinator error · ') || m.text === 'Stopped by user.' || m.direct ? (
+                    <p className="whitespace-pre-wrap break-words leading-6">{event(m.text)}</p>
+                  ) : (
+                    <ReplyMarkdown text={m.text} />
+                  )}
                   {m.text.startsWith('Coordinator error · ') && (
                     <button className="btn mt-3" onClick={() => actions.edit(a)}>
                       <SlidersHorizontal /> {t('Agent settings')}

@@ -6,6 +6,7 @@ import { maxTotalBytes } from '../engine/media.ts'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { readFileSync, existsSync, statSync } from 'node:fs'
 import { resolve, extname } from 'node:path'
+import { createTask } from '../engine/manual-task.ts'
 import type { Engine } from '../engine/engine.ts'
 import { zip } from '../engine/workspace.ts'
 import { preview } from './preview.ts'
@@ -40,18 +41,24 @@ export function app(engine: Engine, root = resolve('dist'), server = createServe
   const requests = new RequestLimit(300)
   const signOuts = new RequestLimit(30)
   const routerRequests = new RequestLimit(30)
-  const streams = new Map<ServerResponse, string>()
+  const streams = new Map<ServerResponse, { session: string; thread: string }>()
   let timer: NodeJS.Timeout | undefined
   const closeExpired = () => {
-    for (const [res, id] of streams) {
-      if (!auth.valid(id)) {
+    for (const [res, info] of streams) {
+      if (!auth.valid(info.session)) {
         streams.delete(res)
         res.end()
       }
     }
   }
   const send = (res: ServerResponse) => {
-    if (!res.writableEnded) res.write('data: ' + JSON.stringify(engine.board()) + '\n\n')
+    const info = streams.get(res)
+    if (!info || res.writableEnded) return
+    // Import can replace a conversation while the browser is subscribed.
+    // Only the read stream may fall back. Writes always require an exact ID.
+    const current = engine.allChats().find((c) => c.threadId === info.thread) ?? engine
+    info.thread = current.threadId
+    res.write('data: ' + JSON.stringify(current.board()) + '\n\n')
   }
   const broadcast = () => {
     if (timer) return
@@ -104,12 +111,7 @@ export function app(engine: Engine, root = resolve('dist'), server = createServe
         if (req.method !== 'POST' || req.headers['x-relay'] !== '1')
           return json({ error: 'Invalid request' }, 403)
         try {
-          const result = await auth.update(
-            req,
-            res,
-            route.slice('/api/auth/'.length),
-            await body(req, 8192),
-          )
+          const result = await auth.update(req, res, route.slice('/api/auth/'.length), await body(req, 8192))
           json(result)
           closeExpired()
         } catch (error) {
@@ -138,44 +140,48 @@ export function app(engine: Engine, root = resolve('dist'), server = createServe
           )
           return
         }
-        if (route === '/preview' && req.method === 'GET') {
-          res.setHeader(
-            'Content-Security-Policy',
-            "sandbox allow-scripts allow-forms; default-src 'none'; frame-ancestors 'self'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'",
-          )
-          res.setHeader('content-type', 'text/html; charset=utf-8')
-          return res.end(preview(engine.s.project))
-        }
-        if (route.startsWith('/api/attachments/') && (req.method === 'GET' || req.method === 'HEAD'))
-          return serveAttachment(
-            engine,
-            route.slice('/api/attachments/'.length),
-            req,
-            res,
-            url.searchParams.has('download'),
-          )
+        const ids = url.searchParams.getAll('thread')
+        if (ids.length > 1) throw Error('Chat not found.')
+        const thread = ids[0] ?? 'main'
         if (route === '/api/events' && req.method === 'GET') {
           res.writeHead(200, {
             'content-type': 'text/event-stream',
             connection: 'keep-alive',
             'x-accel-buffering': 'no',
           })
-          streams.set(res, id)
+          streams.set(res, { session: id, thread })
           send(res)
           res.on('close', () => streams.delete(res))
           return
         }
+        const chat = engine.openChat(thread)
+        if (route === '/preview' && req.method === 'GET') {
+          res.setHeader(
+            'Content-Security-Policy',
+            "sandbox allow-scripts allow-forms; default-src 'none'; frame-ancestors 'self'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'",
+          )
+          res.setHeader('content-type', 'text/html; charset=utf-8')
+          return res.end(preview(chat.s.project))
+        }
+        if (route.startsWith('/api/attachments/') && (req.method === 'GET' || req.method === 'HEAD'))
+          return serveAttachment(
+            chat,
+            route.slice('/api/attachments/'.length),
+            req,
+            res,
+            url.searchParams.has('download'),
+          )
         if (route === '/api/download' && req.method === 'GET') {
           res.setHeader('content-type', 'application/zip')
           res.setHeader('content-disposition', 'attachment; filename=relay-project.zip')
-          return res.end(zip(engine.s.project))
+          return res.end(zip(chat.s.project))
         }
         if (req.method === 'GET' && route === '/api/file') {
           const path = url.searchParams.get('path') ?? ''
-          if (!Object.hasOwn(engine.s.project, path) && !Object.hasOwn(engine.s.previous, path))
+          if (!Object.hasOwn(chat.s.project, path) && !Object.hasOwn(chat.s.previous, path))
             throw Error('File missing')
-          const old = Object.hasOwn(engine.s.previous, path) ? engine.s.previous[path] : ''
-          const content = Object.hasOwn(engine.s.project, path) ? engine.s.project[path] : ''
+          const old = Object.hasOwn(chat.s.previous, path) ? chat.s.previous[path] : ''
+          const content = Object.hasOwn(chat.s.project, path) ? chat.s.project[path] : ''
           return json({
             content,
             patch:
@@ -183,7 +189,7 @@ export function app(engine: Engine, root = resolve('dist'), server = createServe
               'Diff too large',
           })
         }
-        if (req.method === 'GET' && route === '/api/board') return json(engine.board())
+        if (req.method === 'GET' && route === '/api/board') return json(chat.board())
         if (req.method === 'GET' && route === '/api/9router') return json(routerCatalog(engine.store))
         if (req.method === 'GET' && route === '/api/9router/detect') {
           routerRequests.take()
@@ -205,14 +211,26 @@ export function app(engine: Engine, root = resolve('dist'), server = createServe
           req,
           route === '/api/chat'
             ? (maxTotalBytes * 4) / 3 + 200000
-            : route === '/api/extensions'
-              ? 1500000
-              : route === '/api/transcribe'
-                ? 4000000
-                : undefined,
+            : route === '/api/chats' || route === '/api/chats/rename'
+              ? 2048
+              : route === '/api/extensions'
+                ? 1500000
+                : route === '/api/transcribe'
+                  ? 4000000
+                  : undefined,
         )
         if (!auth.valid(id)) return json({ error: 'Sign in again.' }, 401)
+        if (chat !== engine.openChat(thread)) throw Error('Chat not found.')
         switch (route) {
+          case '/api/chats': {
+            const added = engine.createChat(data.title)
+            return json({ id: added.threadId })
+          }
+          case '/api/chats/rename':
+            chat.renameChat(data.title)
+            break
+          case '/api/tasks':
+            return json({ id: createTask(chat, data).id })
           case '/api/9router': {
             routerRequests.take()
             const controller = new AbortController()
@@ -230,7 +248,7 @@ export function app(engine: Engine, root = resolve('dist'), server = createServe
             break
           }
           case '/api/chat':
-            engine.chat(data.text ?? '', data.locale, data.attachments)
+            chat.chat(data.text ?? '', data.locale, data.attachments)
             break
           case '/api/transcribe':
             return json(await transcript(engine, data, res))
@@ -238,17 +256,17 @@ export function app(engine: Engine, root = resolve('dist'), server = createServe
             engine.setAutoRepair(data.autoRepair)
             break
           case '/api/recovery':
-            engine.recover(data)
+            chat.recover(data)
             break
           case '/api/proposal':
-            engine.decide(data.id, data.allow)
+            chat.decide(data.id, data.allow)
             break
           case '/api/control':
-            engine.control(data.action, data.id, data.limits, data.expectedAttempt)
+            chat.control(data.action, data.id, data.limits, data.expectedAttempt)
             break
           case '/api/approval':
             if (typeof data.allow !== 'boolean') throw Error('Choose approve or reject')
-            engine.approve(data.id, data.allow)
+            chat.approve(data.id, data.allow)
             break
           case '/api/reasoning':
             engine.changeReasoning(data)

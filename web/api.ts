@@ -1,13 +1,16 @@
 import { workspaceFetch } from './session'
 import type { Agent, Board } from '../engine/types.ts'
-export async function post(path: string, data: unknown, signal?: AbortSignal) {
-  const res = await workspaceFetch('/api/' + path, {
+import { chatUrl } from './chat-url.ts'
+export { chatUrl }
+export async function post(path: string, data: unknown, signal?: AbortSignal, thread?: string) {
+  const res = await workspaceFetch(chatUrl('/api/' + path, thread), {
     method: 'POST',
     signal,
     headers: { 'content-type': 'application/json', 'x-relay': '1' },
     body: JSON.stringify(data),
   })
   if (!res.ok) throw Error((await res.json()).error ?? 'Request failed')
+  return res.json() as Promise<{ id?: string }>
 }
 export const labels: Record<string, string> = {
   mock: 'Mock provider',
@@ -33,6 +36,10 @@ export type Page =
   | 'Settings'
   | 'Usage & Analytics'
 export type Actions = {
+  newChat(): Promise<void>
+  switchChat(id: string): void
+  renameChat(title: string, id: string): Promise<boolean>
+  newTask(): void
   go: (page: Page) => void
   openFile: (path: string) => void
   run: (path: string, data: unknown) => Promise<boolean>

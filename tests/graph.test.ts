@@ -127,3 +127,22 @@ test('filtering by batch keeps only the chosen goal’s tasks and verification n
     }
   }
 })
+
+test('manual assignments can depend on another plan without breaking the filtered graph', () => {
+  const linked = tasks.map((row) => (row.id === 'T4' ? { ...row, dependencies: ['T1', 'T3'] } : row))
+  const board = { agents, chat, tasks: linked }
+  const graph = buildGraph(board)
+  checkLayout(graph)
+  const node = graph.nodes.find((n) => n.id === 'T4')!
+  for (const id of ['T1', 'T3']) {
+    const check = graph.nodes.find((n) => n.id === 'verify:' + id)!
+    assert.ok(check.x < node.x)
+    assert.ok(graph.edges.some((e) => e.kind === 'depends on' && e.from === check.id && e.to === node.id))
+  }
+  const filtered = buildGraph(board, 'second')
+  checkLayout(filtered)
+  assert.deepEqual(
+    filtered.nodes.filter((n) => n.kind === 'Task').map((n) => n.id),
+    ['T4'],
+  )
+})
